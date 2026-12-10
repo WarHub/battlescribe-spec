@@ -1,9 +1,15 @@
+# `cooldown` ON EVERY ENTRY: a version update is not proposed until the release is five days old, long
+# enough for a broken or hijacked release to be noticed and pulled before it reaches a PR here.
+# Security updates are not delayed by it. A bumped action arrives with its entry in
+# .github/workflows/actions.lock, the record of the commit each action tag resolves to, moved to match.
 version: 2
 updates:
   - package-ecosystem: "nuget"
     directory: "/"
     schedule:
       interval: "weekly"
+    cooldown:
+      default-days: 5
     groups:
       all-nuget:
         patterns:
@@ -17,6 +23,8 @@ updates:
     directories: ["/", "/.github/actions/*"]
     schedule:
       interval: "weekly"
+    cooldown:
+      default-days: 5
     groups:
       all-actions:
         patterns:
@@ -61,3 +69,16 @@ updates:
     directory: "/"
     schedule:
       interval: "weekly"
+    cooldown:
+      default-days: 5
+
+  # .deps/wham IS A PIN LIKE THE OTHERS, AND NOTHING PROPOSED MOVING IT: the submodule commit changed
+  # only by hand. Dependabot proposes the tip of wham's default branch, and the PR's build says
+  # whether this repository still compiles against it. Ungrouped for the SDK entry's reason: one
+  # dependency, and a red build on its PR is a source change to read, not a routine bump.
+  - package-ecosystem: "gitsubmodule"
+    directory: "/"
+    schedule:
+      interval: "weekly"
+    cooldown:
+      default-days: 5
