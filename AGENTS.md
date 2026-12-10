@@ -219,6 +219,17 @@ a shared framework it needs. A stale `COPY` list is only wrong relative to a pro
 moves, so no lint rule finds it; building the image does. The image ships **no engine** (the built-in
 one needs third-party jars from a token-gated archive) — bring your own adapter as a connectable.
 
+**Actions are pinned by `.github/workflows/actions.lock`; after editing a `uses:` line, run
+`gh actions-lock` and commit the result.** A workflow or `.github/actions/setup` names each action by
+its full release tag (`actions/checkout@v7.0.1`, never `@v7` and never a commit SHA), and the
+lockfile — written by the [`gh actions-lock`](https://github.com/github/gh-actions-lock) extension,
+never by hand — records the commit each tag resolves to. `gh actions-lock --verify` is the check.
+Workflows reference the setup action as `$/.github/actions/setup` (this repository at the workflow's
+own commit), not `./…`: the lockfile cannot cover the actions a workspace-relative action calls.
+Dependabot's `github-actions` updates move a tag and its lock entry together. Tokens are least
+privilege: `ci.yml` and the snapshot workflow default to `contents: read`, a job that needs more says
+so in its own `permissions:`, and every checkout sets `persist-credentials: false`.
+
 **There are no NuGet lock files, on purpose.** `Directory.Packages.props` pins every version exactly,
 with transitive pinning on, and is the single record of what a restore resolves. The lock files it
 used to be shadowed by went stale on every Dependabot bump that reached a project only through a

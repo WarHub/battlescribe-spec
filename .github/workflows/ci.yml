@@ -18,6 +18,16 @@ concurrency:
   group: ci-${{ github.event.pull_request.number || github.ref }}
   cancel-in-progress: ${{ github.event_name == 'pull_request' }}
 
+# READ-ONLY UNLESS A JOB SAYS OTHERWISE. A job with no `permissions:` of its own used to take the
+# repository's default token, whatever that was set to. Now every job gets a token that can read the
+# code and nothing else, and the two that need more state it: `gate` reads the PR's file list,
+# `ci-gate` opens the scheduled-failure issue. The building jobs reach the token-gated archives with
+# the WarHub bot token the setup action mints, never with this one. Each checkout also sets
+# `persist-credentials: false`, so the job's token is not left in .git/config for the build, the
+# tests and the apps they drive to read: nothing after a checkout pushes or fetches with it.
+permissions:
+  contents: read
+
 # Microsoft.Testing.Platform, which runs the test suites, sends usage telemetry by default. Every job
 # here opts out; a developer opts out the same way (or with DOTNET_CLI_TELEMETRY_OPTOUT=1).
 env:
@@ -56,9 +66,10 @@ jobs:
       thorough: ${{ steps.decide.outputs.thorough }}
       live: ${{ steps.decide.outputs.live }}
     steps:
-      - uses: actions/checkout@v7
+      - uses: actions/checkout@v7.0.1
         with:
           sparse-checkout: scripts
+          persist-credentials: false
       # The PR-files API as it comes (every page, slurped into one array), not a `--jq` projection of
       # it: a renamed file carries its old path in `previous_filename`, and a file moved OUT of an input
       # path changes that input as surely as an edit does. The script reads both paths, is unit-tested
@@ -68,8 +79,9 @@ jobs:
         if: github.event_name == 'pull_request'
         env:
           GH_TOKEN: ${{ github.token }}
+          PR_NUMBER: ${{ github.event.pull_request.number }}
         run: |
-          gh api "repos/${{ github.repository }}/pulls/${{ github.event.pull_request.number }}/files" \
+          gh api "repos/${{ github.repository }}/pulls/$PR_NUMBER/files" \
             --paginate --slurp > pr-files.json
       # toJSON(...) and the refs go through env, never spliced into the command line: a label or a
       # branch name is user text, and env is the one place it cannot become shell.
@@ -90,15 +102,18 @@ jobs:
     # own timeouts, so a hang ends at a step and the uploads after it still run.
     timeout-minutes: 30
     steps:
-      - uses: actions/checkout@v7
+      - uses: actions/checkout@v7.0.1
         with:
           submodules: recursive
           fetch-depth: 0
+          persist-credentials: false
       # Setup is one composite action (.github/actions/setup): the SDK from global.json, the bot token,
       # the caches, a JDK and setup.ps1. This job needs no browser, no NR snapshot and no BS UI agent —
       # only the BattleScribe app (the build IKVM-compiles it) and a plain JDK for the engine-jar patch.
+      # `$/` is this repository at the workflow's own commit. `./` would be whatever is in the workspace,
+      # and the lockfile (.github/workflows/actions.lock) cannot cover the actions such an action calls.
       - name: Set up
-        uses: ./.github/actions/setup
+        uses: $/.github/actions/setup
         with:
           app-client-id: ${{ vars.WARHUB_BOT_APP_CLIENT_ID }}
           app-private-key: ${{ secrets.WARHUB_BOT_APP_PRIVATE_KEY }}
@@ -255,7 +270,7 @@ jobs:
       # table — one per test module, whatever it recorded. No extra script needed here.
       - name: Upload telemetry
         if: always()
-        uses: actions/upload-artifact@v7
+        uses: actions/upload-artifact@v7.0.2
         with:
           name: telemetry-${{ github.job }}-${{ strategy.job-index || '0' }}
           path: artifacts/telemetry/
@@ -286,9 +301,10 @@ jobs:
       # submodules: recursive is load-bearing — the Dockerfile COPYs .deps/ for the vendored wham
       # projects XmlGen references, and an uninitialised submodule is an empty directory that fails
       # restore rather than the checkout.
-      - uses: actions/checkout@v7
+      - uses: actions/checkout@v7.0.1
         with:
           submodules: recursive
+          persist-credentials: false
       - name: Build bs-spec image
         run: docker build -f docker/bs-spec.Dockerfile -t bs-spec:ci .
       # A built image that cannot start is the failure mode that motivated the aspnet base, and the
@@ -306,14 +322,15 @@ jobs:
     # own bounds, taking the diagnostics upload with it.
     timeout-minutes: 40
     steps:
-      - uses: actions/checkout@v7
+      - uses: actions/checkout@v7.0.1
         with:
           submodules: recursive
           fetch-depth: 0
+          persist-credentials: false
       # Every engine this job drives: both NR snapshots, the browsers, and the BS desktop app with its
       # Java agent (which needs the JavaFX JDK).
       - name: Set up
-        uses: ./.github/actions/setup
+        uses: $/.github/actions/setup
         with:
           app-client-id: ${{ vars.WARHUB_BOT_APP_CLIENT_ID }}
           app-private-key: ${{ secrets.WARHUB_BOT_APP_PRIVATE_KEY }}
@@ -391,7 +408,7 @@ jobs:
       # — so its path is here for the day it does.
       - name: Upload UI diagnostics
         if: failure()
-        uses: actions/upload-artifact@v7
+        uses: actions/upload-artifact@v7.0.2
         with:
           name: smoke-ui-diagnostics
           path: |
@@ -404,7 +421,7 @@ jobs:
           if-no-files-found: ignore
       - name: Upload telemetry
         if: always()
-        uses: actions/upload-artifact@v7
+        uses: actions/upload-artifact@v7.0.2
         with:
           name: telemetry-${{ github.job }}-${{ strategy.job-index || '0' }}
           path: artifacts/telemetry/
@@ -431,14 +448,15 @@ jobs:
     env:
       NR_GAMEDATA_UI_DIAGNOSTICS: 1
     steps:
-      - uses: actions/checkout@v7
+      - uses: actions/checkout@v7.0.1
         with:
           submodules: recursive
           fetch-depth: 0
+          persist-credentials: false
       # pre-push's lanes need both NR snapshots, the browsers, and a plain JDK for the engine-jar patch.
       # No desktop app, so no agent, no JavaFX and no display.
       - name: Set up
-        uses: ./.github/actions/setup
+        uses: $/.github/actions/setup
         with:
           app-client-id: ${{ vars.WARHUB_BOT_APP_CLIENT_ID }}
           app-private-key: ${{ secrets.WARHUB_BOT_APP_PRIVATE_KEY }}
@@ -462,7 +480,7 @@ jobs:
         run: dotnet run --project tests/BattleScribeSpec.Cli.Tests/BattleScribeSpec.Cli.Tests.csproj --no-build -- --test-profile pre-push
       - name: Upload UI diagnostics
         if: failure()
-        uses: actions/upload-artifact@v7
+        uses: actions/upload-artifact@v7.0.2
         with:
           name: windows-pre-push-ui-diagnostics
           path: |
@@ -471,7 +489,7 @@ jobs:
           if-no-files-found: ignore
       - name: Upload telemetry
         if: always()
-        uses: actions/upload-artifact@v7
+        uses: actions/upload-artifact@v7.0.2
         with:
           name: telemetry-${{ github.job }}-${{ strategy.job-index || '0' }}
           path: artifacts/telemetry/
@@ -492,12 +510,13 @@ jobs:
     # the last one, not for a hang — and it holds the steps' own bounds plus setup.
     timeout-minutes: 45
     steps:
-      - uses: actions/checkout@v7
+      - uses: actions/checkout@v7.0.1
         with:
           submodules: recursive
           fetch-depth: 0
+          persist-credentials: false
       - name: Set up
-        uses: ./.github/actions/setup
+        uses: $/.github/actions/setup
         with:
           app-client-id: ${{ vars.WARHUB_BOT_APP_CLIENT_ID }}
           app-private-key: ${{ secrets.WARHUB_BOT_APP_PRIVATE_KEY }}
@@ -545,7 +564,7 @@ jobs:
       # directory is uploaded by thorough-nr-ui-roster. `*` matches the per-worker suffixes.
       - name: Upload NR Editor GameData UI diagnostics
         if: failure()
-        uses: actions/upload-artifact@v7
+        uses: actions/upload-artifact@v7.0.2
         with:
           name: thorough-conformance-nr-gamedata-ui-diagnostics
           path: |
@@ -555,7 +574,7 @@ jobs:
           if-no-files-found: ignore
       - name: Upload telemetry
         if: always()
-        uses: actions/upload-artifact@v7
+        uses: actions/upload-artifact@v7.0.2
         with:
           name: telemetry-${{ github.job }}-${{ strategy.job-index || '0' }}
           path: artifacts/telemetry/
@@ -582,15 +601,16 @@ jobs:
     # the job must outlive its step's bound, or a hang ends here and takes the diagnostics with it.
     timeout-minutes: 75
     steps:
-      - uses: actions/checkout@v7
+      - uses: actions/checkout@v7.0.1
         with:
           submodules: recursive
           fetch-depth: 0
+          persist-credentials: false
       # The HAR, the browsers, and a plain JDK for the engine-jar patch. The NR Editor snapshot is not
       # this lane's, but setup.ps1 fetches every pinned archive, so its cache is restored too rather
       # than re-downloaded on every run.
       - name: Set up
-        uses: ./.github/actions/setup
+        uses: $/.github/actions/setup
         with:
           app-client-id: ${{ vars.WARHUB_BOT_APP_CLIENT_ID }}
           app-private-key: ${{ secrets.WARHUB_BOT_APP_PRIVATE_KEY }}
@@ -622,7 +642,7 @@ jobs:
       # `nr-ui-diagnostics*` matches the per-worker suffixes the driver appends.
       - name: Upload NR UI diagnostics
         if: failure()
-        uses: actions/upload-artifact@v7
+        uses: actions/upload-artifact@v7.0.2
         with:
           name: thorough-nr-ui-roster-diagnostics
           path: |
@@ -632,7 +652,7 @@ jobs:
           if-no-files-found: ignore
       - name: Upload telemetry
         if: always()
-        uses: actions/upload-artifact@v7
+        uses: actions/upload-artifact@v7.0.2
         with:
           name: telemetry-${{ github.job }}-${{ strategy.job-index || '0' }}
           path: artifacts/telemetry/
@@ -676,12 +696,13 @@ jobs:
           - { name: gamedata, profile: bs-ui-gamedata }
           - { name: roster, profile: bs-ui-roster }
     steps:
-      - uses: actions/checkout@v7
+      - uses: actions/checkout@v7.0.1
         with:
           submodules: recursive
           fetch-depth: 0
+          persist-credentials: false
       - name: Set up
-        uses: ./.github/actions/setup
+        uses: $/.github/actions/setup
         with:
           app-client-id: ${{ vars.WARHUB_BOT_APP_CLIENT_ID }}
           app-private-key: ${{ secrets.WARHUB_BOT_APP_PRIVATE_KEY }}
@@ -705,7 +726,7 @@ jobs:
       # wrote, and the path stays one the lint can read without expanding the matrix.
       - name: Upload diagnostics
         if: failure()
-        uses: actions/upload-artifact@v7
+        uses: actions/upload-artifact@v7.0.2
         with:
           name: thorough-ui-bs-diagnostics-${{ matrix.suite.name }}
           path: |
@@ -716,7 +737,7 @@ jobs:
           if-no-files-found: ignore
       - name: Upload telemetry
         if: always()
-        uses: actions/upload-artifact@v7
+        uses: actions/upload-artifact@v7.0.2
         with:
           name: telemetry-${{ github.job }}-${{ strategy.job-index || '0' }}
           path: artifacts/telemetry/
@@ -738,9 +759,11 @@ jobs:
     # The five step bounds (32 minutes) plus room for setup and build (2 minutes in run 37495035242).
     timeout-minutes: 40
     steps:
-      - uses: actions/checkout@v7
+      - uses: actions/checkout@v7.0.1
+        with:
+          persist-credentials: false
       - name: Set up
-        uses: ./.github/actions/setup
+        uses: $/.github/actions/setup
         with:
           app-client-id: ${{ vars.WARHUB_BOT_APP_CLIENT_ID }}
           app-private-key: ${{ secrets.WARHUB_BOT_APP_PRIVATE_KEY }}
@@ -773,7 +796,7 @@ jobs:
             --output github-actions \
             --report artifacts/battlescribe-conformance-report.json
       - name: Upload BattleScribe conformance report
-        uses: actions/upload-artifact@v7
+        uses: actions/upload-artifact@v7.0.2
         with:
           name: battlescribe-conformance-report
           path: artifacts/battlescribe-conformance-report.json
@@ -795,7 +818,7 @@ jobs:
           NR_GAMEDATA_UI_DIAGNOSTICS: 1
       - name: Upload NR Editor GameData UI diagnostics
         if: failure()
-        uses: actions/upload-artifact@v7
+        uses: actions/upload-artifact@v7.0.2
         with:
           name: nr-conformance-nr-gamedata-ui-diagnostics
           path: |
@@ -808,7 +831,7 @@ jobs:
       # cheap; a crash you cannot read twice is not.
       - name: Upload telemetry
         if: always()
-        uses: actions/upload-artifact@v7
+        uses: actions/upload-artifact@v7.0.2
         with:
           name: telemetry-${{ github.job }}-${{ strategy.job-index || '0' }}
           path: artifacts/telemetry/
@@ -837,9 +860,10 @@ jobs:
       issues: write
 
     steps:
-      - uses: actions/checkout@v7
+      - uses: actions/checkout@v7.0.1
         with:
           sparse-checkout: scripts
+          persist-credentials: false
       - name: Check job results
         id: gate
         env:

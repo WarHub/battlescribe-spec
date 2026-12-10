@@ -112,13 +112,13 @@ runs:
     # .github/dependabot.yml), so a stricter analyzer set arrives as a reviewable diff instead of as a
     # red build on a commit that changed nothing.
     - name: Setup .NET
-      uses: actions/setup-dotnet@v6
+      uses: actions/setup-dotnet@v6.1.0
       with:
         global-json-file: global.json
 
     - name: Generate GitHub App token
       id: app-token
-      uses: actions/create-github-app-token@v3
+      uses: actions/create-github-app-token@v3.4.0
       with:
         client-id: ${{ inputs.app-client-id }}
         private-key: ${{ inputs.app-private-key }}
@@ -129,32 +129,32 @@ runs:
     # that builds the solution needs the app. Every key carries runner.os: the windows-pre-push job
     # runs this action too, and an archive saved on one OS is not restored on another.
     - name: Cache the BattleScribe app
-      uses: actions/cache@v6
+      uses: actions/cache@v6.1.0
       with:
         path: lib/battlescribe
         key: bsapp-${{ runner.os }}-${{ hashFiles('testdata.json') }}
     - name: Cache the frozen NR HAR
       if: inputs.nr-caches == 'true'
-      uses: actions/cache@v6
+      uses: actions/cache@v6.1.0
       with:
         path: .testdata/newrecruit-har
         key: nrhar-${{ runner.os }}-${{ hashFiles('testdata.json') }}
     - name: Cache the frozen NR Editor snapshot
       if: inputs.nr-caches == 'true'
-      uses: actions/cache@v6
+      uses: actions/cache@v6.1.0
       with:
         path: .testdata/nr-editor
         key: nreditor-${{ runner.os }}-${{ hashFiles('testdata.json') }}
     # Where Playwright keeps its browsers, which differs per OS (setup.ps1 resolves the same paths).
     - name: Cache the Playwright browsers
       if: inputs.playwright == 'true'
-      uses: actions/cache@v6
+      uses: actions/cache@v6.1.0
       with:
         path: ${{ runner.os == 'Windows' && '~/AppData/Local/ms-playwright' || '~/.cache/ms-playwright' }}
         key: pw-${{ runner.os }}-${{ hashFiles('Directory.Packages.props') }}
     - name: Cache the BS UI Java agent
       if: inputs.agent-jar == 'true'
-      uses: actions/cache@v6
+      uses: actions/cache@v6.1.0
       with:
         path: src/bs-ui-java-agent/bs-ui-java-agent.jar
         key: bsjar-${{ runner.os }}-${{ hashFiles('src/bs-ui-java-agent/**', 'testdata.json') }}
@@ -165,13 +165,13 @@ runs:
     # compiles with --release 11; one order everywhere removes the question.
     - name: Setup Java (Liberica 11, for the engine-jar patch tool)
       if: inputs.java == 'plain'
-      uses: actions/setup-java@v6
+      uses: actions/setup-java@v6.3.0
       with:
         distribution: 'liberica'
         java-version: '11'
     - name: Setup Java (Liberica 11 with JavaFX, for the BS UI agent and app)
       if: inputs.java == 'jdk-fx'
-      uses: actions/setup-java@v6
+      uses: actions/setup-java@v6.3.0
       with:
         distribution: 'liberica'
         java-version: '11'

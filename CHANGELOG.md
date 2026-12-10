@@ -404,6 +404,21 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
 ### Changed
 
+- **CI runs on read-only tokens and locked actions.** `ci.yml` had no top-level `permissions`, so a job
+  without a block of its own took the repository's default token; the default is now `contents: read`,
+  and `gate` and `ci-gate` state the one extra scope each uses. The snapshot workflow drops from
+  `contents: write` + `pull-requests: write` to read as well: everything it writes, it writes with the
+  WarHub bot token. Every checkout sets `persist-credentials: false`. Each action is named by its full
+  release tag (`actions/checkout@v7.0.1`), and `.github/workflows/actions.lock`, written by
+  [`gh actions-lock`](https://github.com/github/gh-actions-lock), records the commit each tag resolves
+  to — the same commits the `@v7`-style tags pointed at, so nothing CI runs has changed. Workflows
+  reference the setup action as `$/.github/actions/setup` (this repository at the workflow's own
+  commit) so the lockfile covers the actions it calls; after editing a `uses:` line, run
+  `gh actions-lock` and commit the result. The snapshot workflow also stops splicing the client version
+  newrecruit.eu reports into its shell and Python: it goes through `env`, as its other steps already
+  did. Dependabot waits five days before proposing a release (`cooldown`) and now watches the
+  `.deps/wham` submodule.
+
 - **The test app runs on server GC, which takes about a fifth off `pre-push` on an 8-thread laptop
   (#534).** The `BsRoster` lane — `pre-push`'s critical path — is its two real-world specs, and they
   spend their time allocating inside the BattleScribe engine: run serially in one process, the lane
