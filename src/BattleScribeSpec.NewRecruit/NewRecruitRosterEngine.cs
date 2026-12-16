@@ -587,10 +587,16 @@ public sealed class NewRecruitRosterEngine : IRosterEngine
             if (typeof lists.findListByKey !== 'function') {
                 return "lists store has no findListByKey() action — NR's store API changed";
             }
-            // Exactly the predicate NR's editor page uses to resolve the :list route param.
+            // NR's own system-filtered lookup — the one its editor page resolves the :list route param
+            // with — whichever of its two shapes this client has. Older clients take an [id, bsid]
+            // pair and filter on the row's own fields; newer ones take the selected system itself and
+            // match through systemsStore.isRowOfGame. Each shape returns null under the other client's
+            // findListByKey, so asking both is NR's predicate on either. Asking only the pair, as this
+            // did, failed on every newer client with the row present and its system selected.
             const resolves = () => {
                 const sel = systems.selectedSystem;
-                return !!lists.findListByKey(listKey, [sel?.id, sel?.bsid]);
+                return !!((sel && lists.findListByKey(listKey, sel))
+                    || lists.findListByKey(listKey, [sel?.id, sel?.bsid]));
             };
             const deadline = Date.now() + 10000;
             for (;;) {

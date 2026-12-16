@@ -975,6 +975,14 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
 ### Fixed
 
+- **The live NR roster driver finds its roster in New Recruit's current client.** Before driving a roster,
+  the driver checks that New Recruit's own route lookup (`lists.findListByKey`) resolves the row it
+  wrote, and it asked with the `[id, bsid]` pair of the system — the one shape the client the frozen HAR
+  pins accepts. The current client takes the selected system itself and matches it through
+  `systemsStore.isRowOfGame`, so every roster a live spec loaded or reloaded was refused as "not
+  reachable by NR's own route lookup", with the row present and its system selected. The check now asks
+  both shapes, which is the client's own predicate on either.
+
 - **A superseded CI run no longer leaves a red `ci-gate` on the PR** — `ci-gate` ran under `if: always()`,
   so it also ran inside a run that `cancel-in-progress` had stopped for a newer one, read every job it
   needs as `cancelled`, and failed: a red required check on the head commit beside the newer run's green
