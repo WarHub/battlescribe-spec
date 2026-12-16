@@ -306,8 +306,8 @@ via Playwright browser automation. Two testing modes are available:
   `workflow_dispatch`, the weekly schedule, a `thorough-ci` label, or a PR to `main` that edits one of the
   inputs in [`scripts/ci-gate.json`](scripts/ci-gate.json). Locally, the live profiles set
   `NR_ENGINE_URL=https://www.newrecruit.eu` for you. There is no live NR Editor lane: the editor's web
-  deployment is gone (it ships only as a desktop app now), and the NR Editor lanes run against a saved
-  copy of it.
+  deployment is gone (it ships only as a desktop app now), and the NR Editor lanes run against a pinned
+  copy of the web app inside its desktop release, which a weekly workflow keeps current by pull request.
 - **Frozen** — Tests against a pre-recorded HAR snapshot, fully offline. `pre-push` runs the frozen
   lanes locally; in CI the `smoke` job runs their kitchen-sink smoke on every push, and the thorough jobs
   (`thorough-conformance`, `thorough-nr-ui-roster`) run them whole when the gate owes them. Run

@@ -413,6 +413,23 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
 ### Changed
 
+- **The NR Editor lanes run the editor's desktop release, and new versions arrive by pull request.**
+  The editor ships only as an Electron app now (NewRecruit-eu/nr-editor, which keeps only its newest
+  release), so the frozen lanes stopped at the last web deployment saved before it went (1.7.1). The
+  desktop app's `app.asar` holds the same Nuxt/Pinia web app, and in a plain browser it takes its web
+  code paths; `scripts/nr-editor-mirror.mjs` checks the Linux AppImage against the sha512 its release
+  publishes, reads it without running it (squashfs, then asar, in plain Node) and writes the web app as
+  a reproducible zip, which goes to the private `WarHub/nr-editor-archive` (`desktop-v<version>`) — the
+  editor carries no licence, so none of it enters this repository. `testdata.json` pins `desktop-v1.9.1`.
+  The weekly `update-nr-editor.yml` mirrors a newer release and opens a PR re-pinning `testdata.json`,
+  which runs the thorough suites; it adopts an archive release only if it holds the same bytes, and
+  never overwrites one. Its two bot tokens are each minted for the one repository they write. The
+  desktop build routes by hash, where `location.search` is empty, so the 21 places that read the open
+  file's `id` and `systemId` from it now read the editor's router (`NrEditorStore.RouteQueryJs`).
+  `nr-editor-frozen` gives 114 passed and 7 skipped of 121 on both builds, `nr-editor-ui-frozen` 5 of 5,
+  and `bs-spec run --all --gamedata` gives the same per-spec verdicts and failure texts on both, for
+  both NR GameData engines.
+
 - **CI runs on read-only tokens and locked actions.** `ci.yml` had no top-level `permissions`, so a job
   without a block of its own took the repository's default token; the default is now `contents: read`,
   and `gate` and `ci-gate` state the one extra scope each uses. The snapshot workflow drops from

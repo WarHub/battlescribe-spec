@@ -257,7 +257,8 @@ internal static class EngineLanes
         },
         // There were two more, LiveNrGameData and LiveNrGameDataUi, which drove the NR Editor's web
         // deployment (giloushaker.github.io/nr-editor). It is gone — the editor ships only as a desktop
-        // app now — so both were retired; the frozen NR Editor lanes keep running against the saved copy.
+        // app now — so both were retired; the frozen NR Editor lanes keep running against a pinned copy
+        // of the desktop app's web app.
     ];
 
     private const string NrUiDiagnostics = "artifacts/nr-ui-diagnostics";

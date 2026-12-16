@@ -202,7 +202,7 @@ internal static class TestProfiles
         // nr-editor-live and nr-editor-ui-live drove the NR Editor's web deployment
         // (giloushaker.github.io/nr-editor). It is gone, and the editor ships only as a desktop app, so both
         // were retired with their lanes (EngineLanes.cs); nr-editor-frozen and nr-editor-ui-frozen keep
-        // running the same specs against the saved copy of that deployment.
+        // running the same specs against a pinned copy of the desktop app's web app.
     ];
 
     /// <summary>The profile named <paramref name="name"/>, or <see langword="null"/>.</summary>

@@ -128,8 +128,8 @@ runs:
         global-json-file: global.json
 
     # Read-only: setup.ps1 downloads release assets from newrecruit-har, battlescribe-archive and
-    # nr-editor-archive — the PRIVATE saved copy of the NR Editor's web deployment, which is gone — and
-    # fetches wh40k-10e — the PRIVATE copy of BSData/wh40k-10e the real-world specs read
+    # nr-editor-archive — the PRIVATE mirror of the NR Editor's web app, from its desktop releases —
+    # and fetches wh40k-10e — the PRIVATE copy of BSData/wh40k-10e the real-world specs read
     # (`github:WarHub/wh40k-10e@v10.6.0`) — into .testdata/datasource-cache, so the token gets those
     # four repositories' contents to read and nothing else the App may hold there. Only the step below
     # receives it, as GH_TOKEN: no test step needs a credential, and `gh repo clone` hands it to git for

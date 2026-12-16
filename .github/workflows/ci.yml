@@ -755,7 +755,7 @@ jobs:
   # It also ran the live NR Editor lanes, against the editor's web deployment
   # (giloushaker.github.io/nr-editor). That deployment is gone — the editor ships only as a desktop app
   # now — so both lanes were retired; the frozen NR Editor lanes in smoke, windows-pre-push and
-  # thorough-conformance run the same specs against the saved copy.
+  # thorough-conformance run the same specs against a pinned copy of the desktop app's web app.
   nr-conformance:
     needs: [gate]
     if: needs.gate.outputs.live == 'true'

@@ -48,8 +48,8 @@ public sealed class NewRecruitGameDataEngine : IGameDataEngine
 
     /// <summary>
     /// Create a frozen NR Editor engine that serves static files from a local directory.
-    /// The directory must contain the gh-pages deployment of the NR Editor
-    /// (index.html, _nuxt/, assets/, etc.).
+    /// The directory must contain the NR Editor's web app (its index.html and everything it loads) —
+    /// what <c>setup.ps1</c> extracts to <c>.testdata/nr-editor/</c>.
     /// </summary>
     /// <remarks>
     /// The only way to create one. There was a live mode too, pointed at the editor's web deployment
