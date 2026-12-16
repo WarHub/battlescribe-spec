@@ -187,6 +187,22 @@ public static class NrEditorStore
     // ===== Opening the editor, and the contracts the drivers depend on =====
 
     /// <summary>
+    /// A JavaScript expression for the query of the editor's current route — which file is open
+    /// (<c>id</c>) in which game system (<c>systemId</c>) — read from the editor's own router, never from
+    /// the address bar. <c>.get(name)</c> gives a parameter as a string, or <c>null</c>, as
+    /// <c>URLSearchParams</c> does.
+    /// <para>
+    /// The address bar is not a contract: the web deployment routed by path
+    /// (<c>/nr-editor/catalogue?systemId=…&amp;id=…</c>), and the desktop build routes by hash
+    /// (<c>index.html#/catalogue?systemId=…&amp;id=…</c>), where <c>location.search</c> is empty. The
+    /// router holds the query either way, so this is the one place that reads it.
+    /// </para>
+    /// </summary>
+    public const string RouteQueryJs =
+        "((q) => ({ get: (k) => q[k] == null ? null : String(Array.isArray(q[k]) ? q[k][0] : q[k]) }))"
+        + "(document.querySelector('#__nuxt').__vue_app__.config.globalProperties.$router.currentRoute.value.query)";
+
+    /// <summary>
     /// Makes the page an ordinary user's session rather than an automated one. A browser that reports
     /// <c>navigator.webdriver</c> gets the editor's WebMCP bridge switched on without asking, and the
     /// bridge then probes a range of loopback ports for a local relay — again at intervals for as long
@@ -367,12 +383,12 @@ public static class NrEditorStore
     {
         // The system the file is filed under: the open one when it holds the file, else any that does.
         var systemId = await page.EvaluateAsync<string?>(
-            """
+            $$"""
             (id) => {
                 const ed = document.querySelector('#__nuxt')?.__vue_app__?.config?.globalProperties?.$pinia?._s?.get('editor');
                 const holds = (key, sys) => key === id || sys?.gameSystem?.gameSystem?.id === id
                     || Object.entries(sys?.catalogueFiles ?? {}).some(([k, f]) => k === id || (f?.catalogue ?? f)?.id === id);
-                const open = new URLSearchParams(location.search).get('systemId');
+                const open = {{RouteQueryJs}}.get('systemId');
                 if (open && holds(open, ed?.gameSystems?.[open])) return open;
                 return Object.entries(ed?.gameSystems ?? {}).find(([key, sys]) => holds(key, sys))?.[0] ?? null;
             }
@@ -402,7 +418,7 @@ public static class NrEditorStore
     private static async Task<string?> OpenAsync(IPage page, string systemId, string id)
     {
         var outcome = await page.EvaluateAsync<string>(
-            """
+            $$"""
             async ([systemId, id, timeoutMs]) => {
                 const gp = document.querySelector('#__nuxt').__vue_app__.config.globalProperties;
                 const editor = gp.$pinia._s.get('editor');
@@ -410,7 +426,7 @@ public static class NrEditorStore
                 const opened = Promise.resolve(editor.goto_catalogue(id, systemId)).then(() => 'opened');
                 const late = new Promise(r => setTimeout(() => r('timeout'), timeoutMs));
                 const result = await Promise.race([opened, late]);
-                const params = new URLSearchParams(location.search);
+                const params = {{RouteQueryJs}};
                 if (params.get('id') !== id) return `${result}; the editor is at ${location.href}`;
                 if (!editor.gameSystems?.[systemId]?.loadedCatalogues?.[id]) {
                     return `${result}; editor.gameSystems['${systemId}'].loadedCatalogues has no '${id}' `
@@ -685,10 +701,10 @@ public static class NrEditorStore
         }
     }
 
-    /// <summary>Reads the id of the catalogue/game-system currently open in the editor (URL <c>id</c> param).</summary>
+    /// <summary>Reads the id of the catalogue/game-system currently open in the editor (the route's <c>id</c>).</summary>
     public static async Task<string> GetCurrentCatalogueIdAsync(IPage page)
         => await page.EvaluateAsync<string>(
-            "() => new URLSearchParams(window.location.search).get('id') ?? ''") ?? "";
+            "() => " + RouteQueryJs + ".get('id') ?? ''") ?? "";
 
     // ===== State read (from the real loadedCatalogues store) =====
 
@@ -699,20 +715,19 @@ public static class NrEditorStore
     /// </summary>
     public static async Task<GameDataState> ReadStateAsync(IPage page)
     {
-        var json = await page.EvaluateAsync<string>("""
+        var json = await page.EvaluateAsync<string>($$"""
             () => {
                 try {
                     const pinia = document.querySelector('#__nuxt')
                         ?.__vue_app__?.config?.globalProperties?.$pinia;
                     if (!pinia) return JSON.stringify({ error: 'Pinia not found' });
 
-                    // Resolve the currently open catalogue and system IDs from the page URL:
-                    // .../catalogue?systemId=gs-1&id=cat-1
-                    const params = new URLSearchParams(window.location.search);
+                    // The open catalogue and its system, from the route's query (catalogue?systemId=gs-1&id=cat-1).
+                    const params = {{RouteQueryJs}};
                     const catId = params.get('id');
                     const systemId = params.get('systemId');
                     if (!catId) {
-                        return JSON.stringify({ error: 'No catalogue ID in URL — not on catalogue page? URL: ' + window.location.href });
+                        return JSON.stringify({ error: 'No catalogue id in the route — not on the catalogue page? The editor is at ' + window.location.href });
                     }
 
                     // The actual catalogue data lives in editor.gameSystems[systemId].loadedCatalogues[catId].
@@ -1023,7 +1038,7 @@ public static class NrEditorStore
     /// </summary>
     public static async Task<string> ExportLoadedFilesJsonAsync(IPage page)
     {
-        return await page.EvaluateAsync<string>("""
+        return await page.EvaluateAsync<string>($$"""
             async () => {
                 const debug = [];
                 const files = {};
@@ -1042,7 +1057,7 @@ public static class NrEditorStore
                     const editor = pinia?._s?.get('editor');
                     const store = globalThis.$store || editor;
                     if (!store) { debug.push('no editor store'); return JSON.stringify({ files, debug }); }
-                    const systemId = new URLSearchParams(location.search).get('systemId');
+                    const systemId = {{RouteQueryJs}}.get('systemId');
                     const gsSys = editor?.gameSystems?.[systemId];
                     debug.push('systemId=' + systemId + ' gsSys=' + !!gsSys + ' $store=' + !!globalThis.$store);
 
@@ -1122,14 +1137,14 @@ public static class NrEditorStore
     /// </summary>
     public static async Task<IReadOnlyList<ValidationErrorState>> GetValidationErrorsAsync(IPage page)
     {
-        var json = await page.EvaluateAsync<string>("""
+        var json = await page.EvaluateAsync<string>($$"""
             () => {
                 try {
                     const pinia = document.querySelector('#__nuxt')
                         ?.__vue_app__?.config?.globalProperties?.$pinia;
                     if (!pinia) return '[]';
                     const editor = pinia._s.get('editor');
-                    const systemId = new URLSearchParams(window.location.search).get('systemId');
+                    const systemId = {{RouteQueryJs}}.get('systemId');
                     const gsSys = editor?.gameSystems?.[systemId];
                     if (!gsSys) return '[]';
 
