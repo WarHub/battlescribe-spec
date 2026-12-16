@@ -120,7 +120,7 @@ exported in your shell tunes a run and never shrinks it:
 
 | Kind | What it does | In a profiled run |
 |---|---|---|
-| Default | tunes how a lane runs — endpoint URLs (`NR_ENGINE_URL`, `NR_EDITOR_URL`), `NR_HEADLESS`, `NR_VISUAL`, `NR_SLOW_MO`, timeouts, paths, diagnostics | your value wherever you set one, printed `(caller)`; otherwise the profile's, if it gives one |
+| Default | tunes how a lane runs — the endpoint URL (`NR_ENGINE_URL`), `NR_HEADLESS`, `NR_VISUAL`, `NR_SLOW_MO`, timeouts, paths, diagnostics | your value wherever you set one, printed `(caller)`; otherwise the profile's, if it gives one |
 | Internal | set by the harness, on itself or on a child process it starts | not yours to set |
 | Retired | read by nothing; `ConcurrencyPolicy` answers what each one used to | — |
 

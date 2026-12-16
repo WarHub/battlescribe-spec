@@ -254,8 +254,11 @@ instead of skipping. The critical path is the in-process `BsRoster` lane, not an
 
 **Not in `pre-push`:** the BattleScribe desktop-app lanes (`bs-ui-roster`, `bs-ui-gamedata` — run them
 when you touch the BS UI drivers or `src/bs-ui-java-agent/`), the live lanes that open sessions on
-third-party sites (`nr-live*`, `nr-ui-live`, `nr-editor-live`, `nr-editor-ui-live`), and all but the
-kitchen-sink half of the NR UI roster lane (`nr-ui-frozen` runs it whole, ~27 minutes).
+third-party sites (`nr-live*`, `nr-ui-live`), and all but the kitchen-sink half of the NR UI roster
+lane (`nr-ui-frozen` runs it whole, ~27 minutes). There is no live NR Editor lane any more:
+`nr-editor-live` and `nr-editor-ui-live` drove the editor's web deployment
+(giloushaker.github.io/nr-editor), which is gone — the editor ships only as a desktop app now — so
+they were retired, and the frozen NR Editor lanes run the same specs against the saved copy.
 `dotnet run --project tests/BattleScribeSpec.Tests.csproj --no-build -- --list-test-profiles` lists every
 profile with its purpose.
 
@@ -316,14 +319,16 @@ what it assumes, so the next bump breaks it in one place with a message that nam
 
 ## NR Editor frozen tests
 
-The frozen NR Editor GameData tests serve the **gh-pages static deployment** of the
-[NR Editor](https://github.com/giloushaker/nr-editor) locally via Playwright route
-interception. No network access needed. The static files are downloaded by `setup.ps1`, which
-checks out the **exact commit** pinned in `testdata.json` (fetch-by-SHA, so the pin holds after
-it stops being the `gh-pages` tip) and **fails** if that commit cannot be obtained — it never
-substitutes the branch tip. Re-pinning is a deliberate edit to `testdata.json`, and because a
-`testdata.json` change swaps out what the frozen suites replay, any PR touching that file runs
-the thorough jobs — the NR Editor lanes in `thorough-conformance` among them.
+The frozen NR Editor GameData tests serve a saved copy of the NR Editor's **gh-pages static
+deployment** locally via Playwright route interception. No network access needed. That deployment
+(giloushaker.github.io/nr-editor) is gone, and so is the commit it was built from — the editor ships
+only as a desktop app now — so the copy is kept as a release asset of the private
+`WarHub/nr-editor-archive` (the gh-pages tree at `d756d17e`, zipped). `setup.ps1` downloads the asset
+`testdata.json` pins, **fails** unless its sha256 matches the pin, and only then extracts it to
+`.testdata/nr-editor/`; an account that cannot read the repository passes `-SkipNrEditor` and runs no
+NR Editor lane. Re-pinning is a deliberate edit to `testdata.json`, and because a `testdata.json`
+change swaps out what the frozen suites replay, any PR touching that file runs the thorough jobs — the
+NR Editor lanes in `thorough-conformance` among them.
 
 ## BS desktop UI tests (local)
 
@@ -416,7 +421,7 @@ pwsh -File tools/format-specs.ps1                                               
 | `src/BattleScribeSpec.TestKit/GameData/GameDataTypes.cs` | GameData state records |
 | `src/BattleScribeSpec.TestKit/GameData/GameDataSpecModels.cs` | GameData YAML spec model classes |
 | `src/BattleScribeSpec.TestKit/GameData/GameDataRunner.cs` | GameData assertion engine |
-| `src/BattleScribeSpec.NewRecruit/NewRecruitGameDataEngine.cs` | NR Editor GameData adapter (live + frozen) |
+| `src/BattleScribeSpec.NewRecruit/NewRecruitGameDataEngine.cs` | NR Editor GameData adapter (frozen) |
 | `src/BattleScribeSpec.NewRecruit/NrEditorStore.cs` | What both NR GameData engines share: opening the editor, import on the `system` route, open via `goto_catalogue`, static routing, state reads |
 | `src/BattleScribeSpec.NrGameDataUiDriver/NrGameDataUiEngine.cs` | NR Editor GameData UI driver (Playwright UI) |
 | `src/BattleScribeSpec.NrGameDataUiDriver/NrGameDataUiActions.cs` | NR GameData UI mutations + state reads |

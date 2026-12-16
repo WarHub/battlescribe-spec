@@ -1334,6 +1334,15 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
 ### Removed
 
+- **The live NR Editor lanes.** `nr-editor-live` and `nr-editor-ui-live` (lanes `LiveNrGameData` and
+  `LiveNrGameDataUi`) drove the NR Editor's web deployment, `giloushaker.github.io/nr-editor`, which is
+  gone: the editor ships only as a desktop app now, and since the deployment went both lanes failed in
+  `nr-conformance` on every run, unable to mount the app. Their profiles, lanes, test classes and
+  fixtures are removed, with their `nr-conformance` steps, the `NR_EDITOR_URL` switch, the live mode of
+  `NewRecruitGameDataEngine` and `NrGameDataUiEngine`, and the probe's fallback to the live editor: the
+  probe serves the saved copy and points to `./setup.ps1` when it is missing. The frozen NR Editor lanes
+  keep running the same specs against that copy, in `smoke`, `windows-pre-push` and
+  `thorough-conformance`. Driving the desktop app is separate work.
 - **The test project's own way of loading the IKVM assemblies (#523)** — its `CopyIkvmAssemblies`
   target and `IkvmAssemblyResolver`, a second record of the six assemblies the IKVM runtime loads
   reflectively and a load hook needed only because the copy left them out of `deps.json`.

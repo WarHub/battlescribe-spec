@@ -61,7 +61,7 @@ internal static class Knobs
     private static readonly string[] PlaywrightEngines =
     [
         "FrozenNrRoster", "FrozenNrGameData", "FrozenNrUiRoster", "FrozenNrGameDataUi",
-        "LiveNrRoster", "LiveNrUiRoster", "LiveNrGameData", "LiveNrGameDataUi",
+        "LiveNrRoster", "LiveNrUiRoster",
     ];
 
     private static readonly string[] DesktopAppEngines = ["BsRosterUi", "BsGameDataUi"];
@@ -72,15 +72,13 @@ internal static class Knobs
         // ── Default: tunes how a lane runs; a profile may supply a value where the caller has none.
         new("NR_ENGINE_URL", KnobKind.Default, ["LiveNrRoster", "LiveNrUiRoster"],
             "the New Recruit deployment the live roster lanes drive; they skip without it"),
-        new("NR_EDITOR_URL", KnobKind.Default, ["LiveNrGameData", "LiveNrGameDataUi"],
-            "the NR Editor deployment the live GameData lanes drive; they skip without it"),
         new("NR_HEADLESS", KnobKind.Default, PlaywrightEngines,
             "false shows the browser window; anything else, or unset, runs headless"),
         new("NR_SLOW_MO", KnobKind.Default, PlaywrightEngines,
             "Playwright slow-mo in milliseconds, a pause between browser actions for watching a run"),
         new("NR_VISUAL", KnobKind.Default, ["FrozenNrRoster", "LiveNrRoster"],
             "true navigates to the roster editor UI after setup, for watching a run"),
-        new("NR_NAV_TIMEOUT_MS", KnobKind.Default, ["FrozenNrGameData", "LiveNrGameData", "FrozenNrGameDataUi", "LiveNrGameDataUi"],
+        new("NR_NAV_TIMEOUT_MS", KnobKind.Default, ["FrozenNrGameData", "FrozenNrGameDataUi"],
             "the NR Editor store's navigation timeout in milliseconds"),
         new("NR_TRACE_STORE", KnobKind.Default, ["FrozenNrUiRoster", "LiveNrUiRoster"],
             "1 or true records NR's store mutations into the NR UI driver's diagnostics (bs-spec sets it for its own flag)"),
@@ -88,9 +86,9 @@ internal static class Knobs
             "1 or true prints where the NR UI roster driver's wall-clock went, passing runs included"),
         new("NR_UI_DIAGNOSTICS_DIR", KnobKind.Default, ["FrozenNrUiRoster", "LiveNrUiRoster"],
             "where the NR UI roster driver writes its failure diagnostics (anchored at the repo's artifacts/ by default)"),
-        new("NR_GAMEDATA_UI_DIAGNOSTICS", KnobKind.Default, ["FrozenNrGameDataUi", "LiveNrGameDataUi"],
+        new("NR_GAMEDATA_UI_DIAGNOSTICS", KnobKind.Default, ["FrozenNrGameDataUi"],
             "set, the NR Editor GameData UI driver captures a screenshot, DOM and editor state on every failed action"),
-        new("NR_GAMEDATA_UI_DIAGNOSTICS_DIR", KnobKind.Default, ["FrozenNrGameDataUi", "LiveNrGameDataUi"],
+        new("NR_GAMEDATA_UI_DIAGNOSTICS_DIR", KnobKind.Default, ["FrozenNrGameDataUi"],
             "where the NR Editor GameData UI driver writes those diagnostics"),
         new("BS_UI_DIAGNOSTICS_DIR", KnobKind.Default, ["BsRosterUi"],
             "where the BattleScribe roster UI driver writes its failure diagnostics"),

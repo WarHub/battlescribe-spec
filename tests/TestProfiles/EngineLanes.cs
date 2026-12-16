@@ -243,22 +243,9 @@ internal static class EngineLanes
                 + "driver over every spec would add a browser clicking through the whole suite to a volunteer-run site's "
                 + "load on every scheduled run. Run nr-ui-live by hand when the UI driver changes.",
         },
-        new("LiveNrGameData", Needs.LocalBrowser | Needs.ThirdPartySite, InPrePush: PrePushPart.None,
-            "opens sessions on the NR Editor deployment",
-            ["BattleScribeSpec.Tests.LiveNrGameDataConformanceTests"])
-        {
-            EmptyHint = NrEditorUnreachable,
-            RequiredEnv = ["NR_EDITOR_URL"],
-        },
-        new("LiveNrGameDataUi", Needs.LocalBrowser | Needs.ThirdPartySite, InPrePush: PrePushPart.None,
-            "opens sessions on the NR Editor deployment",
-            ["BattleScribeSpec.Tests.LiveNrGameDataUiConformanceTests"])
-        {
-            EmptyHint = NrEditorUnreachable,
-            RequiredEnv = ["NR_EDITOR_URL"],
-            DiagnosticsDir = NrGameDataUiDiagnostics,
-            DiagnosticsSwitch = NrGameDataUiDiagnosticsSwitch,
-        },
+        // There were two more, LiveNrGameData and LiveNrGameDataUi, which drove the NR Editor's web
+        // deployment (giloushaker.github.io/nr-editor). It is gone — the editor ships only as a desktop
+        // app now — so both were retired; the frozen NR Editor lanes keep running against the saved copy.
     ];
 
     private const string NrUiDiagnostics = "artifacts/nr-ui-diagnostics";
@@ -292,10 +279,6 @@ internal static class EngineLanes
 
     private const string NrEngineUnreachable =
         "NR_ENGINE_URL is unset, or another live fixture in this process holds newrecruit.eu's whole session budget "
-        + "(the skip reason says which); Playwright browsers come from ./setup.ps1.";
-
-    private const string NrEditorUnreachable =
-        "NR_EDITOR_URL is unset, or another live fixture in this process holds the NR Editor deployment's session budget "
         + "(the skip reason says which); Playwright browsers come from ./setup.ps1.";
 
     /// <summary>

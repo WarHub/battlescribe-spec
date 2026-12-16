@@ -195,22 +195,20 @@ internal static class ProbeCommand
 
         var (gameSystem, catalogues) = SpecLoader.GetGameDataSetupData(spec.Setup);
 
+        // The saved copy is the only NR Editor there is to probe: the web deployment it was taken from
+        // (giloushaker.github.io/nr-editor) is gone, and the editor ships only as a desktop app now.
+        var staticDir = NewRecruitGameDataEngine.FindFrozenStaticDir();
+        if (staticDir is null)
+        {
+            Ui.Error("The NR Editor snapshot (.testdata/nr-editor/) is missing: run ./setup.ps1 to fetch it.");
+            return 1;
+        }
+
         Ui.Info($"NR Editor GameData UI Probe — launching with {catalogues.Length + 1} data file(s)");
+        Ui.Info($"  Using frozen NR Editor static files: {staticDir}");
 
         await using var probe = new NrGameDataUiProbe();
-
-        var staticDir = NewRecruitGameDataEngine.FindFrozenStaticDir();
-        if (staticDir is not null)
-        {
-            Ui.Info($"  Using frozen NR Editor static files: {staticDir}");
-            await probe.LaunchFrozenAsync(staticDir, gameSystem, catalogues, Console.Error);
-        }
-        else
-        {
-            var baseUrl = Environment.GetEnvironmentVariable("NR_EDITOR_URL") ?? "https://giloushaker.github.io/nr-editor";
-            Ui.Info($"  Using live NR Editor: {baseUrl}");
-            await probe.LaunchAsync(gameSystem, catalogues, baseUrl, Console.Error);
-        }
+        await probe.LaunchFrozenAsync(staticDir, gameSystem, catalogues, Console.Error);
 
         Ui.Blank();
         Ui.Info("NR Editor GameData UI probe ready. Browser is open. Enter JS expressions to evaluate, 'exit' to quit:");

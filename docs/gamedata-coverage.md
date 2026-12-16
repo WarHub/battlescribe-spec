@@ -45,7 +45,8 @@ Covered (9 specs, all green on both NR engines):
 
 ## NewRecruit engine status
 
-- **`newrecruit` (store-direct, frozen static bundle + live NR Editor): all 109 GameData specs pass.**
+- **`newrecruit` (store-direct, frozen static bundle): all 109 GameData specs pass.** (There was a live
+  NR Editor lane as well; the editor's web deployment is gone, so it was retired.)
   Setup loads the spec's generated XML through NR's real upload+open pipeline (shared `NrEditorStore`),
   populating the editor's Pinia `loadedCatalogues`. Mutations are fast **direct-JS** writes to those
   real store objects (the distinction from `newrecruit-ui`'s widget clicks); state, validation, export

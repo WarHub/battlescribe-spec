@@ -42,7 +42,7 @@ namespace BattleScribeSpec.Tests.Features;
 /// so this stops the one adapter-spawning test class known to run in the same assembly-fixture
 /// neighborhood as this one from ever overlapping it. This is a partial mitigation, not a complete
 /// one: it does not serialize against the many Conformance-collection fixtures that also own
-/// pooled adapter processes (BsGameDataUi, FrozenNrRoster, LiveNrGameData, ...) in their own
+/// pooled adapter processes (BsGameDataUi, FrozenNrRoster, FrozenNrGameData, ...) in their own
 /// collections — collection membership only pairs two SPECIFIC classes, and putting this test in
 /// the same collection as literally every adapter-owning fixture in the suite would serialize away
 /// most of the suite's parallelism, which the "harness reuse and parallelism" branch's whole point

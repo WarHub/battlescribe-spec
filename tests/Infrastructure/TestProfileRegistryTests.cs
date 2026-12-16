@@ -157,7 +157,7 @@ public sealed class TestProfileRegistryTests
     /// <remarks>
     /// <para>
     /// Every live fixture skips whole when its URL is unset, so a live profile without one passes
-    /// having run nothing. Two were like that: <c>nr-editor-ui-live</c> left <c>NR_EDITOR_URL</c> to
+    /// having run nothing. Two were like that: <c>nr-editor-ui-live</c> (since retired) left its URL to
     /// the caller for its whole life, and a sequential live profile needed the URL added when it was
     /// written. A <c>MaySkip</c> engine is exempt (it may skip whole by definition), and so is a lane a
     /// <c>Raw</c> filter reaches only incidentally: <c>non-conformance</c> reaches

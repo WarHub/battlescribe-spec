@@ -282,8 +282,8 @@ public sealed class CiWorkflowTests
     /// </summary>
     /// <remarks>
     /// <para>
-    /// A switch a profile sets is the profile's — the live lanes' <c>NR_ENGINE_URL</c> and
-    /// <c>NR_EDITOR_URL</c>. Set in CI, it wins over the profile's value, as a caller's value does; set
+    /// A switch a profile sets is the profile's — the live lanes' <c>NR_ENGINE_URL</c>. Set in CI, it
+    /// wins over the profile's value, as a caller's value does; set
     /// where the <c>checks</c> job's <c>non-conformance</c> step sees it, it sends the live smoke and
     /// integration tests that lane selects to newrecruit.eu on every push. Every YAML scalar is read, keys
     /// included, and comments are not scalars, so the workflows can still explain the rule.

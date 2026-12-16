@@ -72,7 +72,6 @@ internal static class TestProfiles
     };
 
     private const string NrEngineUrl = "https://www.newrecruit.eu";
-    private const string NrEditorUrl = "https://giloushaker.github.io/nr-editor/";
 
     private static readonly IReadOnlyDictionary<string, string> NoEnv = new Dictionary<string, string>();
 
@@ -104,8 +103,8 @@ internal static class TestProfiles
             + "tests skips. Kept that way on purpose: the local half is what has caught this suite's cross-spec reuse "
             + "defects, each invisible to CI at the time. To sit out the app for one run, narrow it with "
             + "--filter \"Engine!=BsRosterUi\", which the test app ANDs onto this profile's filter.",
-            Selection.AllExcept("FrozenNrRoster", "FrozenNrGameData", "LiveNrRoster", "LiveNrGameData", "FrozenNrUiRoster",
-                "LiveNrUiRoster", "FrozenNrGameDataUi", "LiveNrGameDataUi", "BsGameDataUi"),
+            Selection.AllExcept("FrozenNrRoster", "FrozenNrGameData", "LiveNrRoster", "FrozenNrUiRoster",
+                "LiveNrUiRoster", "FrozenNrGameDataUi", "BsGameDataUi"),
             maySkip: [("BsRosterUi", "CI does not provision the app: thorough-conformance runs setup.ps1 -SkipJavaAgent, so the agent jar is absent and every BsRosterUi test skips there")]),
         Profile("non-conformance",
             "Everything that is not a conformance test: unit, integration, lint, protocol. The checks job's first test "
@@ -200,13 +199,10 @@ internal static class TestProfiles
         Profile("nr-ui-live",
             "Live NR UI driver roster conformance against newrecruit.eu. Set NR_HEADLESS=false to watch it.",
             Selection.Engines("LiveNrUiRoster"), env: new() { ["NR_ENGINE_URL"] = NrEngineUrl }),
-        Profile("nr-editor-live",
-            "Live NR Editor GameData conformance against the NR Editor deployment (sets NR_EDITOR_URL).",
-            Selection.Engines("LiveNrGameData"), env: new() { ["NR_EDITOR_URL"] = NrEditorUrl }),
-        Profile("nr-editor-ui-live",
-            "Live NR Editor GameData UI conformance against the NR Editor deployment (sets NR_EDITOR_URL). It used to "
-            + "leave the URL to the caller, and without it every test skips: a profile that ran nothing and passed.",
-            Selection.Engines("LiveNrGameDataUi"), env: new() { ["NR_EDITOR_URL"] = NrEditorUrl }),
+        // nr-editor-live and nr-editor-ui-live drove the NR Editor's web deployment
+        // (giloushaker.github.io/nr-editor). It is gone, and the editor ships only as a desktop app, so both
+        // were retired with their lanes (EngineLanes.cs); nr-editor-frozen and nr-editor-ui-frozen keep
+        // running the same specs against the saved copy of that deployment.
     ];
 
     /// <summary>The profile named <paramref name="name"/>, or <see langword="null"/>.</summary>
