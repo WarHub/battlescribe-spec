@@ -39,8 +39,11 @@ jobs:
           owner: WarHub
           repositories: newrecruit-har,battlescribe-archive,battlescribe-spec
 
+      # This job records a HAR and diffs it against a release; it reads none of the frozen NR Editor
+      # snapshot and none of wh40k-9e, and neither can be downloaded any more (setup.ps1 says why). It
+      # failed here every night from 2026-11-13, at the wh40k-9e clone.
       - name: Setup dependencies
-        run: pwsh ./setup.ps1
+        run: pwsh ./setup.ps1 -SkipWh40k -SkipNrEditor
         env:
           GH_TOKEN: ${{ steps.app-token.outputs.token }}
 

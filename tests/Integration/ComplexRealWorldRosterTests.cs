@@ -11,7 +11,7 @@ public class ComplexRealWorldRosterTests(ITestOutputHelper output)
 {
     private static string Wh40kDataDir => TestPaths.Wh40kDataDir!;
     private static bool DataAvailable => TestPaths.Wh40kDataAvailable;
-    private const string SkipMessage = "wh40k-9e data not found. Run ./setup.ps1 to clone required repositories.";
+    private const string SkipMessage = "wh40k-9e data not found. setup.ps1 can no longer download it (BSData/wh40k-9e was deleted with the BSData organisation on 2026-11-13); set WH40K_DATA_DIR to a directory holding it to run this test.";
 
     /// <summary>
     /// Helper: load game system + primary catalogue with all linked dependencies, initialize engine.

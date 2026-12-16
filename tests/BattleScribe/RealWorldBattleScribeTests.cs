@@ -16,7 +16,7 @@ public class RealWorldBattleScribeTests(ITestOutputHelper output)
     [Fact]
     public void LoadGameSystem_ViaJavaDeserializer()
     {
-        Assert.SkipUnless(DataAvailable, "wh40k-9e data not found. Run ./setup.ps1 to clone required repositories.");
+        Assert.SkipUnless(DataAvailable, "wh40k-9e data not found. setup.ps1 can no longer download it (BSData/wh40k-9e was deleted with the BSData organisation on 2026-11-13); set WH40K_DATA_DIR to a directory holding it to run this test.");
 
         using var engine = new BattleScribeEngine();
         var gstFile = Directory.GetFiles(Wh40kDataDir, "*.gst").First();
@@ -37,7 +37,7 @@ public class RealWorldBattleScribeTests(ITestOutputHelper output)
     [Fact]
     public void AddForce_WithRealData()
     {
-        Assert.SkipUnless(DataAvailable, "wh40k-9e data not found. Run ./setup.ps1 to clone required repositories.");
+        Assert.SkipUnless(DataAvailable, "wh40k-9e data not found. setup.ps1 can no longer download it (BSData/wh40k-9e was deleted with the BSData organisation on 2026-11-13); set WH40K_DATA_DIR to a directory holding it to run this test.");
 
         using var engine = new BattleScribeEngine();
         var gstFile = Directory.GetFiles(Wh40kDataDir, "*.gst").First();
@@ -71,7 +71,7 @@ public class RealWorldBattleScribeTests(ITestOutputHelper output)
     [Fact]
     public void LoadAllCatalogues_ViaJavaDeserializer()
     {
-        Assert.SkipUnless(DataAvailable, "wh40k-9e data not found. Run ./setup.ps1 to clone required repositories.");
+        Assert.SkipUnless(DataAvailable, "wh40k-9e data not found. setup.ps1 can no longer download it (BSData/wh40k-9e was deleted with the BSData organisation on 2026-11-13); set WH40K_DATA_DIR to a directory holding it to run this test.");
 
         using var engine = new BattleScribeEngine();
         var gstFile = Directory.GetFiles(Wh40kDataDir, "*.gst").First();
@@ -107,7 +107,7 @@ public class RealWorldBattleScribeTests(ITestOutputHelper output)
     [Fact]
     public void CompareForceEntries_JavaVsWham()
     {
-        Assert.SkipUnless(DataAvailable, "wh40k-9e data not found. Run ./setup.ps1 to clone required repositories.");
+        Assert.SkipUnless(DataAvailable, "wh40k-9e data not found. setup.ps1 can no longer download it (BSData/wh40k-9e was deleted with the BSData organisation on 2026-11-13); set WH40K_DATA_DIR to a directory holding it to run this test.");
 
         var gstFile = Directory.GetFiles(Wh40kDataDir, "*.gst").First();
 

@@ -6,7 +6,6 @@
     Initializes git submodules (wham — build dependency at .deps/wham).
 
     Downloads external test data into .testdata/ and other configured locations:
-    - wh40k-9e (BSData) — real-world test data for integration tests (git clone)
     - Artifacts pinned in testdata.json (e.g., newrecruit-har — frozen HAR snapshot,
       battlescribe-app — extracted to lib/battlescribe)
 
@@ -36,8 +35,17 @@
     Set automatically when running in CI (CI=true env var).
 
 .PARAMETER SkipWh40k
-    Skip cloning the wh40k-9e real-world test data. Safe for the fast CI lane and any
-    workflow that does not run the real-world integration tests.
+    Do not look for the wh40k-9e real-world test data at all. There is nothing left to clone: it
+    came from BSData/wh40k-9e, and the BSData organisation was deleted on 2026-11-13. Without the
+    switch a copy already in .testdata/wh40k-9e is kept and reported; otherwise the tests that read
+    it skip with a reason (WH40K_DATA_DIR points them at a directory you provide).
+
+.PARAMETER SkipNrEditor
+    Do not provide the frozen NR Editor snapshot (testdata.json's "nr-editor" archive), for a run
+    that drives no NR Editor lane. Its pinned commit can no longer be fetched: giloushaker/nr-editor
+    was replaced by a one-commit repository on 2026-11-17 (the editor now ships as a desktop app,
+    from NewRecruit-eu/nr-editor), so a checkout without a copy on disk fails setup at that entry.
+    The CI jobs that run the NR Editor lanes restore the snapshot from the Actions cache instead.
 
 .PARAMETER LinkFrom
     Take what this script downloads — the test data, the BattleScribe app, ASM and the Liberica
@@ -70,6 +78,7 @@ param(
     [switch]$SkipPlaywright,
     [switch]$SkipJavaAgent,
     [switch]$SkipWh40k,
+    [switch]$SkipNrEditor,
     [string]$LinkFrom
 )
 
@@ -293,25 +302,27 @@ Write-Host "[OK] Git submodules initialized" -ForegroundColor Green
 $configPath = Join-Path $repoRoot 'testdata.json'
 $testdataDir = Join-Path $repoRoot '.testdata'
 
-# wh40k-9e — real-world test data (git clone)
+# wh40k-9e — real-world test data, no longer downloadable.
+#
+# It was a shallow clone of BSData/wh40k-9e at v9.8.0. The BSData organisation was deleted on
+# 2026-11-13, so that clone can never succeed again, and it failed every setup that did not pass
+# -SkipWh40k (the nightly snapshot workflow among them). The tests that read the data
+# (RealWorldDataTests, RealWorldBattleScribeTests, ComplexRealWorldRosterTests) skip with a reason
+# when it is absent, and WH40K_DATA_DIR still points them at a directory you provide. A copy already
+# here is kept as it is, under -Force too: nothing could download it again.
 $wh40kTag = 'v9.8.0'
 $wh40kDir = Join-Path $testdataDir 'wh40k-9e'
-$wh40kTagMarker = Join-Path $wh40kDir '.tag'
 $wh40kMismatch = { param($dir) Get-PinMismatch $wh40kTag $null $dir }
 
 if ($SkipWh40k) {
-    Write-Host "[SKIP] wh40k-9e clone (-SkipWh40k)" -ForegroundColor DarkGray
-} elseif (-not $Force -and -not (& $wh40kMismatch $wh40kDir)) {
-    Write-Host "[OK] wh40k-9e already cloned ($wh40kTag)" -ForegroundColor Green
-} elseif ($LinkFrom) {
+    Write-Host "[SKIP] wh40k-9e (-SkipWh40k)" -ForegroundColor DarkGray
+} elseif (-not (& $wh40kMismatch $wh40kDir)) {
+    Write-Host "[OK] wh40k-9e present ($wh40kTag)" -ForegroundColor Green
+} elseif ($LinkFrom -and (Test-Path (Join-Path $LinkFrom '.testdata/wh40k-9e'))) {
     Install-FromLinkSource 'wh40k-9e' $wh40kDir $wh40kMismatch -SkipWith '-SkipWh40k'
 } else {
-    if (Test-Path $wh40kDir) { Remove-Item $wh40kDir -Recurse -Force }
-    Write-Host "Cloning wh40k-9e (shallow, tag $wh40kTag)..." -ForegroundColor Yellow
-    git clone --depth 1 --branch $wh40kTag https://github.com/BSData/wh40k-9e.git $wh40kDir
-    if ($LASTEXITCODE -ne 0) { throw "Failed to clone wh40k-9e" }
-    $wh40kTag | Out-File -FilePath $wh40kTagMarker -NoNewline -Encoding utf8
-    Write-Host "[OK] wh40k-9e cloned to $wh40kDir" -ForegroundColor Green
+    Write-Host "[SKIP] wh40k-9e: BSData/wh40k-9e can no longer be cloned (the BSData organisation was deleted on 2026-11-13)." -ForegroundColor DarkGray
+    Write-Host "       The real-world tests that read it skip; WH40K_DATA_DIR points them at a directory you provide." -ForegroundColor DarkGray
 }
 
 if (Test-Path $configPath) {
@@ -321,6 +332,10 @@ if (Test-Path $configPath) {
     $config = Get-Content $configPath -Raw | ConvertFrom-Json
 
     foreach ($key in $config.PSObject.Properties.Name) {
+        if ($SkipNrEditor -and $key -eq 'nr-editor') {
+            Write-Host "[SKIP] nr-editor (-SkipNrEditor)" -ForegroundColor DarkGray
+            continue
+        }
         $entry = $config.$key
         $repo = $entry.repo
         $destDir = if ($entry.PSObject.Properties['path']) {

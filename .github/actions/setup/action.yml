@@ -45,8 +45,11 @@ inputs:
     required: true
   setup-args:
     description: >-
-      Extra setup.ps1 switches: any of -SkipJavaAgent, -SkipWh40k, -Force, or empty. -SkipPlaywright is
-      not one of them — it follows `playwright`, so the browser cache and the install cannot disagree.
+      Extra setup.ps1 switches: any of -SkipJavaAgent, -SkipWh40k, -SkipNrEditor, -Force, or empty.
+      -SkipPlaywright is not one of them — it follows `playwright`, so the browser cache and the install
+      cannot disagree. -SkipNrEditor is for a job that runs no NR Editor lane: the snapshot's pinned
+      commit is gone upstream, so only a job that restores it from the cache (`nr-caches: true`) can
+      have it.
     required: true
   java:
     description: >-
@@ -87,7 +90,7 @@ runs:
         read -ra args <<< "$SETUP_ARGS"
         for a in "${args[@]}"; do
           case "$a" in
-            -SkipJavaAgent|-SkipWh40k|-Force) ;;
+            -SkipJavaAgent|-SkipWh40k|-SkipNrEditor|-Force) ;;
             -SkipPlaywright) fail "pass playwright: false instead of -SkipPlaywright in setup-args" ;;
             *) fail "setup-args: '$a' is not a setup.ps1 switch this action passes on" ;;
           esac
@@ -116,6 +119,8 @@ runs:
       with:
         global-json-file: global.json
 
+    # Read-only: setup.ps1 only downloads release assets from these two repositories, so the token
+    # gets their contents to read and nothing else the App may hold there.
     - name: Generate GitHub App token
       id: app-token
       uses: actions/create-github-app-token@v3.4.0
@@ -124,6 +129,7 @@ runs:
         private-key: ${{ inputs.app-private-key }}
         owner: WarHub
         repositories: newrecruit-har,battlescribe-archive
+        permission-contents: read
 
     # The BattleScribe project IKVM-compiles lib/battlescribe/lib/*.jar at build time, so every job
     # that builds the solution needs the app. Every key carries runner.os: the windows-pre-push job

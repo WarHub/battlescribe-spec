@@ -243,10 +243,11 @@ A bare `--filter "DisplayName~<id>"` reaches more than the spec's offline lanes:
 which skip without their URL. Narrowing `pre-push` instead — AGENTS.md's one-spec line — runs the spec
 through every offline per-spec engine, plus its lint and schema rows.
 
-The **real-world tests** (`RealWorld*` classes, 21 tests) load the Warhammer 40k 9th edition data that
-`./setup.ps1` clones into `.testdata/wh40k-9e` unless told `-SkipWh40k` (`WH40K_DATA_DIR` points them at
-another copy). `pre-push` includes them, and they skip where the data is absent — most of its skips on
-such a machine. To run only them, unprofiled:
+The **real-world tests** (`RealWorld*` classes, 21 tests) load the Warhammer 40k 9th edition data in
+`.testdata/wh40k-9e` (`WH40K_DATA_DIR` points them at another directory). `./setup.ps1` cloned it from
+BSData/wh40k-9e until the BSData organisation was deleted on 2026-11-13; it cannot download it any more,
+and keeps a copy that is already there. `pre-push` includes them, and they skip where the data is absent
+— most of its skips on such a machine. To run only them, unprofiled:
 `dotnet test --project tests/BattleScribeSpec.Tests.csproj --filter "FullyQualifiedName~RealWorld"`;
 without the data every row skips, and the run exits 8.
 
