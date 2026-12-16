@@ -15,6 +15,7 @@ import {
   readAsarEntry,
   rendererFiles,
   Squashfs,
+  upstreamRelease,
   verifyAgainstManifest,
 } from "./nr-editor-mirror.mjs";
 import { buildAsar, SAMPLE_BLOCK_SIZE, SAMPLE_VERSION, sampleAsarEntries, sampleTree } from "./fixtures/nr-editor-mirror/sample-tree.mjs";
@@ -107,6 +108,35 @@ describe("the update manifest", () => {
     assert.throws(() => verifyAgainstManifest(Buffer.from("the packagE"), "p.AppImage", m), /does not match the sha512/);
     assert.throws(() => verifyAgainstManifest(Buffer.from("short"), "p.AppImage", m), /bytes; the update manifest says/);
     assert.throws(() => verifyAgainstManifest(bytes, "other.AppImage", m), /lists no 'other.AppImage'/);
+  });
+});
+
+describe("upstreamRelease", () => {
+  const manifest = (version, ...urls) => ({ version, files: urls.map((url) => ({ url, sha512: "x", size: 1 })) });
+
+  it("names the release's AppImage and the mirror it becomes", () => {
+    assert.deepEqual(upstreamRelease(manifest("1.9.1", "NewRecruit-Editor-1.9.1.AppImage"), "v1.9.1"), {
+      version: "1.9.1",
+      appImage: "NewRecruit-Editor-1.9.1.AppImage",
+      tag: "desktop-v1.9.1",
+      asset: "nr-editor-desktop-1.9.1.zip",
+    });
+  });
+
+  it("refuses a manifest that is not the release's own", () => {
+    assert.throws(() => upstreamRelease(manifest("1.9.0", "a.AppImage"), "v1.9.1"), /tagged 'v1.9.1', but its update manifest publishes version 1.9.0/);
+    assert.throws(() => upstreamRelease(manifest("1.9.1", "a.AppImage"), "1.9.1"), /tagged '1.9.1'/);
+  });
+
+  it("wants exactly one AppImage, under a name that is safe to download to", () => {
+    assert.throws(() => upstreamRelease(manifest("1.9.1", "a.zip"), "v1.9.1"), /lists 0 AppImages/);
+    assert.throws(() => upstreamRelease(manifest("1.9.1", "a.AppImage", "b.AppImage"), "v1.9.1"), /lists 2 AppImages/);
+    assert.throws(() => upstreamRelease(manifest("1.9.1", "../a.AppImage"), "v1.9.1"), /not a plain file name/);
+    assert.throws(() => upstreamRelease(manifest("1.9.1", "-a.AppImage"), "v1.9.1"), /not a plain file name/);
+  });
+
+  it("refuses a version that cannot become a tag", () => {
+    assert.throws(() => upstreamRelease(manifest("1.9.1-beta", "a.AppImage"), "v1.9.1-beta"), /not an editor version/);
   });
 });
 
@@ -274,6 +304,7 @@ describe("packageRelease", () => {
     assert.equal(result.tag, `desktop-v${SAMPLE_VERSION}`);
     assert.equal(result.asset, `nr-editor-desktop-${SAMPLE_VERSION}.zip`);
     assert.equal(result.files, 5);
+    assert.deepEqual(result.source, { name, size: appImage.length, sha512: createHash("sha512").update(appImage).digest("base64") });
     assert.equal(result.sha256, createHash("sha256").update(result.zip).digest("hex"));
     assert.deepEqual([...readZip(result.zip).keys()], ["assets/icon.svg", "entry.js", "entry.js.map", "index.html", "package.json"]);
   });

@@ -15,11 +15,13 @@
 // repository, its logs or its artifacts. This script prints names, counts and hashes, never content.
 //
 // Usage:
-//   node scripts/nr-editor-mirror.mjs names <version>
-//       The archive tag and asset name for an editor version, as JSON.
+//   node scripts/nr-editor-mirror.mjs upstream --manifest <latest-linux.yml> --release-tag <tag>
+//       Which file of an upstream release to fetch, and the mirror it becomes, as JSON:
+//       { version, appImage, tag, asset }. Refuses a manifest that is not that release's own.
 //   node scripts/nr-editor-mirror.mjs package --appimage <file> --manifest <latest-linux.yml> --out <zip>
 //       Check the AppImage against the update manifest published beside it, unpack its web app, write
-//       the zip, and print { version, tag, asset, sha256, files, bytes } as JSON.
+//       the zip, and print { version, tag, asset, sha256, files, bytes, source } as JSON, source being
+//       the AppImage as the manifest vouches for it: { name, size, sha512 }.
 //   node scripts/nr-editor-mirror.mjs pin --tag <tag> --asset <name> --sha256 <hex> [--testdata <file>]
 //       Point testdata.json's "nr-editor" entry at that archive release.
 
@@ -82,7 +84,10 @@ export function parseUpdateManifest(text) {
   return manifest;
 }
 
-/** Throws unless `bytes`, published as `name`, is the file the manifest lists under that name. */
+/**
+ * Throws unless `bytes`, published as `name`, is the file the manifest lists under that name; returns
+ * that entry (`{ url, sha512, size }`).
+ */
 export function verifyAgainstManifest(bytes, name, manifest) {
   const entry = manifest.files.find((f) => f.url === name);
   if (!entry) {
@@ -95,6 +100,27 @@ export function verifyAgainstManifest(bytes, name, manifest) {
   if (sha512 !== entry.sha512) {
     throw new Error(`'${name}' does not match the sha512 its update manifest publishes (got ${sha512})`);
   }
+  return entry;
+}
+
+const APPIMAGE_NAME = /^[A-Za-z0-9][A-Za-z0-9._-]*\.AppImage$/;
+
+/**
+ * The Linux AppImage of the upstream release tagged `releaseTag`, as its update manifest names it, and
+ * the archive release it becomes. Throws unless the manifest is that release's own (it publishes the
+ * version the tag names) and lists exactly one AppImage, under a plain file name.
+ */
+export function upstreamRelease(manifest, releaseTag) {
+  if (releaseTag !== `v${manifest.version}`) {
+    throw new Error(`the release is tagged '${releaseTag}', but its update manifest publishes version ${manifest.version}`);
+  }
+  const images = manifest.files.filter((f) => f.url.endsWith(".AppImage"));
+  if (images.length !== 1) {
+    throw new Error(`the update manifest lists ${images.length} AppImages; expected one`);
+  }
+  const appImage = images[0].url;
+  if (!APPIMAGE_NAME.test(appImage)) throw new Error(`'${appImage}' is not a plain file name`);
+  return { version: manifest.version, appImage, ...mirrorNames(manifest.version) };
 }
 
 // ---------------------------------------------------------------------------------------------------
@@ -523,7 +549,7 @@ export function deterministicZip(files) {
  */
 export function packageRelease({ appImage, appImageName, manifestText }) {
   const manifest = parseUpdateManifest(manifestText);
-  verifyAgainstManifest(appImage, appImageName, manifest);
+  const source = verifyAgainstManifest(appImage, appImageName, manifest);
   const fs = new Squashfs(appImage, appImageSquashfsOffset(appImage));
   const { version, files } = rendererFiles(fs.readFile("resources/app.asar"));
   if (version !== manifest.version) {
@@ -536,6 +562,7 @@ export function packageRelease({ appImage, appImageName, manifestText }) {
     sha256: createHash("sha256").update(zip).digest("hex"),
     files: files.length,
     bytes: files.reduce((n, f) => n + f.data.length, 0),
+    source: { name: source.url, size: source.size, sha512: source.sha512 },
     zip,
   };
 }
@@ -570,8 +597,10 @@ function need(args, ...names) {
 function main(argv) {
   const [command, ...rest] = argv;
   switch (command) {
-    case "names": {
-      console.log(JSON.stringify(mirrorNames(rest[0] ?? "")));
+    case "upstream": {
+      const args = parseArgs(rest);
+      need(args, "manifest", "release-tag");
+      console.log(JSON.stringify(upstreamRelease(parseUpdateManifest(readFileSync(args.manifest, "utf8")), args["release-tag"])));
       return;
     }
     case "package": {
@@ -595,7 +624,7 @@ function main(argv) {
       return;
     }
     default:
-      throw new Error("usage: nr-editor-mirror.mjs names <version> | package --appimage <file> --manifest <yml> --out <zip> | pin --tag <tag> --asset <name> --sha256 <hex> [--testdata <file>]");
+      throw new Error("usage: nr-editor-mirror.mjs upstream --manifest <yml> --release-tag <tag> | package --appimage <file> --manifest <yml> --out <zip> | pin --tag <tag> --asset <name> --sha256 <hex> [--testdata <file>]");
   }
 }
 
