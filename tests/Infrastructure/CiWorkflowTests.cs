@@ -230,7 +230,9 @@ public sealed class CiWorkflowTests
     /// <summary>
     /// <b>A UI lane's failure diagnostics leave the runner.</b> Every job with a step whose profile runs a
     /// lane with a <see cref="EngineLane.DiagnosticsDir"/> uploads that directory, and sets the lane's
-    /// <see cref="EngineLane.DiagnosticsSwitch"/> on the step, the job or the workflow.
+    /// <see cref="EngineLane.DiagnosticsSwitch"/> on the step, the job or the workflow. For a lane with
+    /// an <see cref="EngineLane.DiagnosticsUploadOnly"/>, the job uploads that glob of the directory and
+    /// nothing wider.
     /// </summary>
     /// <remarks>
     /// The thorough job that ran the NR UI drivers over the full spec set uploaded none of their dumps
@@ -254,9 +256,17 @@ public sealed class CiWorkflowTests
             foreach (var lane in Lanes(verdict).Where(static l => l.DiagnosticsDir is not null))
             {
                 var dir = lane.DiagnosticsDir!;
-                if (!uploaded.Any(p => p == dir || p == $"{dir}*"))
+                string[] wanted = lane.DiagnosticsUploadOnly is { } only ? [$"{dir}*/{only}"] : [dir, $"{dir}*"];
+                if (!uploaded.Any(wanted.Contains))
                 {
-                    problems.Add($"  {step.Where}: runs {lane.Trait}, whose driver writes {dir}, but job {job.Id} uploads no such path");
+                    problems.Add($"  {step.Where}: runs {lane.Trait}, whose driver writes {dir}, but job {job.Id} uploads no {wanted[^1]}");
+                }
+
+                // A file of the directory outside the glob, which must stay on the runner.
+                if (lane.DiagnosticsUploadOnly is not null
+                    && uploaded.FirstOrDefault(p => UploadTakes(p, $"{dir}-0/20260101-000000-spec-0/other-file")) is { } wide)
+                {
+                    problems.Add($"  {step.Where}: runs {lane.Trait}, of whose diagnostics CI uploads {lane.DiagnosticsUploadOnly} only, but job {job.Id} uploads {wide}, which takes the rest of {dir} too");
                 }
 
                 if (lane.DiagnosticsSwitch is { } capture
@@ -270,9 +280,32 @@ public sealed class CiWorkflowTests
         }
 
         Assert.True(problems.Count == 0,
-            "These CI jobs run a UI driver whose diagnostics never leave the runner:\n" + string.Join("\n", problems.Distinct()) + "\n\n"
-            + "Add an `actions/upload-artifact` step for the directory (with `*` for the per-worker suffixes), and set the driver's "
-            + "capture switch where it runs. The directories and switches come from tests/TestProfiles/EngineLanes.cs.");
+            "These CI jobs upload a UI driver's diagnostics wrongly, or not at all:\n" + string.Join("\n", problems.Distinct()) + "\n\n"
+            + "Add an `actions/upload-artifact` step for the directory (with `*` for the per-worker suffixes) — for a lane with a "
+            + "DiagnosticsUploadOnly glob, for that glob of it and nothing wider — and set the driver's capture switch where it "
+            + "runs. The directories, globs and switches come from tests/TestProfiles/EngineLanes.cs.");
+    }
+
+    /// <summary>
+    /// Whether an <c>actions/upload-artifact</c> path takes <paramref name="file"/>, read as
+    /// <c>@actions/glob</c> reads it: <c>**</c> spans folders, <c>*</c> and <c>?</c> stay inside one, a
+    /// path that matches a folder takes everything below it, and a <c>!</c> exclusion takes nothing.
+    /// </summary>
+    private static bool UploadTakes(string path, string file)
+    {
+        if (path.StartsWith('!'))
+        {
+            return false;
+        }
+
+        var pattern = Regex.Escape(path)
+            .Replace(@"\*\*/", "\u0001", StringComparison.Ordinal)
+            .Replace(@"\*\*", "\u0002", StringComparison.Ordinal)
+            .Replace(@"\*", "[^/]*", StringComparison.Ordinal)
+            .Replace(@"\?", "[^/]", StringComparison.Ordinal)
+            .Replace("\u0001", "(?:.*/)?", StringComparison.Ordinal)
+            .Replace("\u0002", ".*", StringComparison.Ordinal);
+        return Regex.IsMatch(file, $"^{pattern}(?:/.*)?$");
     }
 
     /// <summary>

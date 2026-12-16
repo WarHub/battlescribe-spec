@@ -108,7 +108,7 @@ jobs:
           fetch-depth: 0
           persist-credentials: false
       # Setup is one composite action (.github/actions/setup): the SDK from global.json, the bot token,
-      # the caches, a JDK and setup.ps1. This job needs no browser, no NR snapshot and no BS UI agent —
+      # the public caches, a JDK and setup.ps1. This job needs no browser, no NR snapshot and no BS UI agent —
       # only the BattleScribe app (the build IKVM-compiles it) and a plain JDK for the engine-jar patch.
       # -SkipDataSources: no step here runs a spec that names a `setup.dataSource` (the reference-adapter
       # step filters to kitchen-sink and category/), so the private wh40k-10e copy is not fetched.
@@ -121,7 +121,6 @@ jobs:
           app-private-key: ${{ secrets.WARHUB_BOT_APP_PRIVATE_KEY }}
           setup-args: -SkipJavaAgent -SkipWh40k -SkipDataSources
           java: plain
-          nr-caches: 'false'
           playwright: 'false'
           agent-jar: 'false'
       # THE ANALYZER GATE IS THIS BUILD, AND ONLY THIS ONE. Analyzers, code style
@@ -339,7 +338,6 @@ jobs:
           app-private-key: ${{ secrets.WARHUB_BOT_APP_PRIVATE_KEY }}
           setup-args: -SkipWh40k -SkipDataSources
           java: jdk-fx
-          nr-caches: 'true'
           playwright: 'true'
           agent-jar: 'true'
       # A functional build (Directory.Build.props): `checks` is the analyzer gate, so this job skips the
@@ -408,7 +406,9 @@ jobs:
       # profile, so its driver's directory is listed here by hand.
       # Three drivers write here today (the NR Editor GameData UI one only with the switch set above).
       # The BS GameData UI driver writes nothing yet — its capture has no caller, as in thorough-ui-bs
-      # — so its path is here for the day it does.
+      # — so its path is here for the day it does. Of the NR Editor driver's dumps only the screenshots
+      # leave the runner: the rest is the private editor's page and state, and anyone signed in to
+      # GitHub can download an artifact of this public repository (EngineLane.DiagnosticsUploadOnly).
       - name: Upload UI diagnostics
         if: failure()
         uses: actions/upload-artifact@v7.0.2
@@ -416,7 +416,7 @@ jobs:
           name: smoke-ui-diagnostics
           path: |
             artifacts/nr-ui-diagnostics*/
-            artifacts/nr-gamedata-ui-diagnostics*/
+            artifacts/nr-gamedata-ui-diagnostics*/**/screenshot.png
             artifacts/bs-ui-diagnostics*/
             artifacts/bs-gamedata-ui-diagnostics*/
           # A step can fail before any driver reaches its capture path (a fixture or a timeout), so an
@@ -465,7 +465,6 @@ jobs:
           app-private-key: ${{ secrets.WARHUB_BOT_APP_PRIVATE_KEY }}
           setup-args: -SkipJavaAgent -SkipWh40k
           java: plain
-          nr-caches: 'true'
           playwright: 'true'
           agent-jar: 'false'
       - name: Build
@@ -481,6 +480,7 @@ jobs:
         if: ${{ !cancelled() && steps.build.outcome == 'success' }}
         timeout-minutes: 5
         run: dotnet run --project tests/BattleScribeSpec.Cli.Tests/BattleScribeSpec.Cli.Tests.csproj --no-build -- --test-profile pre-push
+      # The NR Editor driver's screenshots only, as in smoke.
       - name: Upload UI diagnostics
         if: failure()
         uses: actions/upload-artifact@v7.0.2
@@ -488,7 +488,7 @@ jobs:
           name: windows-pre-push-ui-diagnostics
           path: |
             artifacts/nr-ui-diagnostics*/
-            artifacts/nr-gamedata-ui-diagnostics*/
+            artifacts/nr-gamedata-ui-diagnostics*/**/screenshot.png
           if-no-files-found: ignore
       - name: Upload telemetry
         if: always()
@@ -525,7 +525,6 @@ jobs:
           app-private-key: ${{ secrets.WARHUB_BOT_APP_PRIVATE_KEY }}
           setup-args: -SkipJavaAgent -SkipWh40k
           java: plain
-          nr-caches: 'true'
           playwright: 'true'
           agent-jar: 'false'
       - name: Build
@@ -564,14 +563,16 @@ jobs:
       # failed action — and the thorough lanes, the only ones that run them over the full spec set,
       # were throwing all of it away. A `Timeout 20000ms exceeded.` in the log was the whole record
       # of the failure. This job runs the NR Editor GameData UI driver; the NR UI roster driver's
-      # directory is uploaded by thorough-nr-ui-roster. `*` matches the per-worker suffixes.
-      - name: Upload NR Editor GameData UI diagnostics
+      # directory is uploaded by thorough-nr-ui-roster. `*` matches the per-worker suffixes. Only the
+      # screenshots leave the runner, as in smoke: the DOM snapshot, store dump and console log are the
+      # private editor's, and an artifact here is downloadable by anyone signed in to GitHub.
+      - name: Upload NR Editor GameData UI screenshots
         if: failure()
         uses: actions/upload-artifact@v7.0.2
         with:
           name: thorough-conformance-nr-gamedata-ui-diagnostics
           path: |
-            artifacts/nr-gamedata-ui-diagnostics*/
+            artifacts/nr-gamedata-ui-diagnostics*/**/screenshot.png
           # A lane can fail without any driver reaching its capture path (a lint or fixture failure),
           # so an empty upload here is a fact about the failure, not a broken step.
           if-no-files-found: ignore
@@ -609,9 +610,8 @@ jobs:
           submodules: recursive
           fetch-depth: 0
           persist-credentials: false
-      # The HAR, the browsers, and a plain JDK for the engine-jar patch. The NR Editor snapshot is not
-      # this lane's, but setup.ps1 fetches every pinned archive, so its cache is restored too rather
-      # than re-downloaded on every run.
+      # The HAR, the browsers, and a plain JDK for the engine-jar patch. (setup.ps1 fetches the NR
+      # Editor snapshot as well, though this lane does not drive it: it fetches every pinned archive.)
       - name: Set up
         uses: $/.github/actions/setup
         with:
@@ -619,7 +619,6 @@ jobs:
           app-private-key: ${{ secrets.WARHUB_BOT_APP_PRIVATE_KEY }}
           setup-args: -SkipJavaAgent -SkipWh40k
           java: plain
-          nr-caches: 'true'
           playwright: 'true'
           agent-jar: 'false'
       - name: Build
@@ -711,7 +710,6 @@ jobs:
           app-private-key: ${{ secrets.WARHUB_BOT_APP_PRIVATE_KEY }}
           setup-args: -SkipWh40k
           java: jdk-fx
-          nr-caches: 'false'
           playwright: 'false'
           agent-jar: 'true'
       - name: Build
@@ -775,7 +773,6 @@ jobs:
           app-private-key: ${{ secrets.WARHUB_BOT_APP_PRIVATE_KEY }}
           setup-args: -SkipJavaAgent -SkipWh40k
           java: plain
-          nr-caches: 'false'
           playwright: 'true'
           agent-jar: 'false'
       - name: Build

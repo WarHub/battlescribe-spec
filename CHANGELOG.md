@@ -445,6 +445,19 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
   specs that name it, in their own setup. The SDK pin moves to 10.0.405, the release with the 10.0.16
   runtime's security fixes.
 
+- **CI downloads its private assets in each run rather than caching them, and keeps the NR Editor
+  UI driver's dumps but its screenshots on the runner.** The setup action no longer caches the
+  BattleScribe app, the frozen NR HAR or the NR Editor snapshot (`bsapp-*`, `nrhar-*`, `nreditor-*`):
+  they come from private repositories, so `setup.ps1` downloads them with the setup token in every run,
+  as it already did the data sources. The `nr-caches` input goes with them; the Playwright and BS UI
+  agent caches, which hold public things only, stay. A run that is not given the bot app's credentials,
+  as a pull request from a fork is not, stops in setup with a message saying so, rather than at the
+  token step's complaint about an empty input. The NR Editor UI lanes' failure artifacts carry their
+  screenshots alone: the DOM snapshot, store dump and console log come from the private editor copy,
+  and anyone signed in to GitHub can download an artifact of this public repository.
+  `EngineLane.DiagnosticsUploadOnly` records that, and `CiWorkflowTests.EveryUiLane_UploadsTheDiagnosticsItWrites`
+  holds every job to it, refusing an upload path that takes more of the directory.
+
 - **The real-world specs read a private copy of wh40k-10e, and CI fetches it in setup.** The two
   `real-world/` specs now name `github:WarHub/wh40k-10e@v10.6.0`, a private repository holding
   `BSData/wh40k-10e` at that tag, tree for tree. `setup.ps1` fetches every `github:` source the specs

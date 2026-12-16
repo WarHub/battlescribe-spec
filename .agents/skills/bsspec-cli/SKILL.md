@@ -146,7 +146,7 @@ before reproducing locally:
 | BS Roster UI | `artifacts/bs-ui-diagnostics/` | scene graph, all-windows dump, thread dump, screenshot, stack trace |
 | NR Roster UI | `artifacts/nr-ui-diagnostics/` | screenshot, console log, DOM snapshot, Pinia state |
 | BS GameData UI | `artifacts/bs-gamedata-ui-diagnostics/` | scene + thread dump, data-state JSON, screenshot |
-| NR GameData UI | `artifacts/nr-gamedata-ui-diagnostics/` | screenshot, console log, editorStore JSON, DOM |
+| NR GameData UI | `artifacts/nr-gamedata-ui-diagnostics/` | screenshot, console log, editorStore JSON, DOM (CI uploads the screenshot only) |
 
 ## Environment setup
 

@@ -94,9 +94,11 @@ Notes baked into `FindTreeNodeByIdAsync` / `AddEntry`:
 
 On failure, `NrGameDataUiDiagnostics.CaptureAsync()` writes
 `artifacts/nr-gamedata-ui-diagnostics/{timestamp}-{specId}/`: `screenshot.png`, `console.txt`,
-`editor-state.json` (full Pinia `editorStore`), `dom.html`. On a CI failure: open the
-screenshot, check `editor-state.json` for the state the driver thought was loaded, then
-`console.txt` for JS errors.
+`editor-state.json` (full Pinia `editorStore`), `dom.html`. Locally: open the screenshot, check
+`editor-state.json` for the state the driver thought was loaded, then `console.txt` for JS errors.
+A CI failure's artifact carries the screenshots only: the other three come from the private editor
+copy, and an artifact of this public repository can be downloaded by anyone signed in to GitHub.
+For them, rerun the failing spec locally with `NR_GAMEDATA_UI_DIAGNOSTICS=1`.
 
 ## How to extend
 

@@ -71,6 +71,17 @@ internal sealed record EngineLane(string Trait, Needs Needs, PrePushPart InPrePu
     public string? DiagnosticsDir { get; init; }
 
     /// <summary>
+    /// The files of <see cref="DiagnosticsDir"/> a CI job uploads, as a glob below its per-worker
+    /// directories, when the rest must stay on the runner; unset, a job uploads the whole directory.
+    /// Anyone signed in to GitHub can download an artifact of this public repository, and the NR Editor
+    /// UI driver's DOM snapshot, store dump and console log come from the private editor copy, so only
+    /// that lane's screenshots leave the runner. <c>CiWorkflowTests.EveryUiLane_UploadsTheDiagnosticsItWrites</c>
+    /// holds a job to it both ways: it uploads <c>{DiagnosticsDir}*/{glob}</c>, and none of its upload
+    /// paths takes any other file of the directory.
+    /// </summary>
+    public string? DiagnosticsUploadOnly { get; init; }
+
+    /// <summary>
     /// The switch the driver needs before it writes anything to <see cref="DiagnosticsDir"/>, when it
     /// has one. It is a CI decision, not part of the lane: the capture runs on every failed action,
     /// expected failures included, so the job that uploads the directory sets it where the lane runs.
@@ -196,6 +207,7 @@ internal static class EngineLanes
             OtherSpecs = "BattleScribeSpec.Tests.FrozenNrGameDataUiConformanceTests.OtherSpecs",
             DiagnosticsDir = NrGameDataUiDiagnostics,
             DiagnosticsSwitch = NrGameDataUiDiagnosticsSwitch,
+            DiagnosticsUploadOnly = "**/screenshot.png",
         },
 
         // ── Excluded: needs the BattleScribe desktop app (setup.ps1 artifacts, the Java agent and a
