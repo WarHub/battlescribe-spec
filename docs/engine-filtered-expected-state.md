@@ -128,6 +128,12 @@ engines:
 This controls whether the spec is **run at all** and whether failure is expected.
 Unlisted engines default to `"pass"`.
 
+A lane that drives a variant of an engine reads its own key first and falls back to the base
+engine's — most specific wins, for both `engines` maps: `battlescribe-ui` and `newrecruit-ui` for the
+UI drivers, and `newrecruit-live` for the live New Recruit lane, whose client can differ from the one
+the frozen lanes replay. `engines: {newrecruit-live: fail}` is therefore expected of the live client
+only, and every other `newrecruit` lane still asserts the spec's result.
+
 ### Step-level `engines` (expectedState override)
 
 ```yaml

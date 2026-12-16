@@ -8,6 +8,15 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
 ### Added
 
+- **Specs can address New Recruit's live client alone, as `newrecruit-live`.** The live roster lane
+  (`nr-live-conformance`) reads that `engines:` key first and `newrecruit` after it, as the UI lanes do
+  with theirs, and hands it to `RosterRunner` as its concrete identity; no other lane reads it. The first
+  record is `roundtrip-load-schema-version-mismatch`: the live client (39.17) runs BattleScribe's old
+  format upgrades on a roster that declares `battleScribeVersion="1.15b"`, and the 2.01 one puts a new,
+  empty `<selections>` ahead of the file's own, so the roster loads with none. It is
+  `newrecruit-live: fail`, so BattleScribe and the frozen NR lanes still assert the full load and the
+  live lane reports a pass once the client changes.
+
 - **Proof that a guard can fail, kept instead of rewritten (#529).** The MTP migration proved each new
   guard by hand: 22 one-off mutation scripts, and three agents who restored with `git checkout --` and
   lost uncommitted work. Now the spec, GameData-spec, test-data-pin and SDK-pin lints keep broken samples

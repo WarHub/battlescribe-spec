@@ -396,7 +396,8 @@ hypothesis, it was tested, and the engine accepted — a recorded negative resul
 untested assumption. `specs/roster/roundtrip/roundtrip-load-schema-version-mismatch.yaml` uses it
 that way: a `.ros` carrying a foreign schema namespace and an out-of-range `battleScribeVersion`
 loads on every engine, because the readers match on element names and carry the version rather than
-validating it. The refusal was the hypothesis; it was tested; nobody refuses.
+validating it. The refusal was the hypothesis; it was tested; nobody refuses. (New Recruit's live
+client loads it too, but empty: it acts on the version — the spec's comment says how.)
 
 `roundtrip-load-forceless-roster.yaml` shows the two halves together — `expected: false` for the
 engines that take an empty roster, and a per-engine override for the one that does not.

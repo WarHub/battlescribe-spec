@@ -9,6 +9,17 @@ description: >
   refusal was the hypothesis and the engine did not refuse, which is a result and not an absence
   of one.
 
+# New Recruit's live client (39.17 in December 2026; the frozen snapshot's 37.6 loads this file in
+# full) runs BattleScribe's old format upgrades on a roster before reading it, one for each format
+# version after the battleScribeVersion it declares. The 2.01 upgrade expects the older shape, where
+# a force's selections sat under its categories, and rebuilds each force with a new <selections>
+# holding what it found there — nothing, in a file of the current shape — ahead of the file's own.
+# The roster then loads with no selections: no squad, and 0 pts where 10 are expected. Recorded for
+# the live client only (newrecruit-live), so BattleScribe and the frozen NR lanes still assert the
+# full load; `fail` rather than `skip`, so a client that stops doing this is reported as a pass.
+engines:
+  newrecruit-live: fail
+
 setup:
   gameSystem:
     id: gs-1
