@@ -7,9 +7,12 @@
 
     Downloads external test data into .testdata/ and other configured locations:
     - Artifacts pinned in testdata.json (e.g., newrecruit-har — frozen HAR snapshot,
-      battlescribe-app — extracted to lib/battlescribe)
+      nr-editor — the saved NR Editor deployment, battlescribe-app — extracted to lib/battlescribe)
 
-    testdata.json entries with "type": "archive" (e.g. nr-editor) are checked out at the
+    A release entry may pin the asset it downloads ("assetSha256": asset name to sha256), and the
+    asset must match before it is extracted; "sha256" pins files as they are on disk afterwards.
+
+    testdata.json entries with "type": "archive" (none today) are checked out at the
     EXACT pinned commit, not at the tip of "ref" — that field only names the branch used to
     recover the commit if the host refuses fetch-by-SHA. If the pinned commit cannot be
     obtained, setup fails and tells you to re-pin; it never falls back to the branch tip.
@@ -41,11 +44,12 @@
     it skip with a reason (WH40K_DATA_DIR points them at a directory you provide).
 
 .PARAMETER SkipNrEditor
-    Do not provide the frozen NR Editor snapshot (testdata.json's "nr-editor" archive), for a run
-    that drives no NR Editor lane. Its pinned commit can no longer be fetched: giloushaker/nr-editor
-    was replaced by a one-commit repository on 2026-11-17 (the editor now ships as a desktop app,
-    from NewRecruit-eu/nr-editor), so a checkout without a copy on disk fails setup at that entry.
-    The CI jobs that run the NR Editor lanes restore the snapshot from the Actions cache instead.
+    Do not provide the frozen NR Editor snapshot (testdata.json's "nr-editor" entry), for a run
+    that drives no NR Editor lane. The snapshot is a saved copy of the editor's web deployment, which
+    is gone along with the commit it was built from (giloushaker/nr-editor was replaced on 2026-11-17;
+    the editor ships only as a desktop app now). It is a release asset of the PRIVATE
+    WarHub/nr-editor-archive, so only an account that can read that repository can download it: any
+    other passes this switch, and the NR Editor lanes then report that the snapshot is missing.
 
 .PARAMETER SkipDataSources
     Do not fetch the data sources the roster specs name (`setup.dataSource: "github:Org/Repo@Ref"`), for
@@ -478,6 +482,7 @@ if (Test-Path $configPath) {
                 Write-Host "[$key] release: $repo @ $tag" -ForegroundColor Cyan
 
                 $contentPins = if ($entry.PSObject.Properties['sha256']) { $entry.sha256 } else { $null }
+                $assetPins = if ($entry.PSObject.Properties['assetSha256']) { $entry.assetSha256 } else { $null }
                 $pinMismatch = { param($dir) Get-PinMismatch $tag $contentPins $dir }
 
                 $tagMarker = Join-Path $destDir '.tag'
@@ -503,7 +508,23 @@ if (Test-Path $configPath) {
                 $dlArgs = @('release', 'download', $tag, '-R', $repo, '-D', $destDir)
                 if ($pattern) { $dlArgs += @('--pattern', $pattern) }
                 gh @dlArgs
-                if ($LASTEXITCODE -ne 0) { throw "Failed to download release $tag from $repo" }
+                if ($LASTEXITCODE -ne 0) {
+                    $hint = if ($key -eq 'nr-editor') { ', or pass -SkipNrEditor for a run without the NR Editor lanes' } else { '' }
+                    throw "Failed to download release $tag from $repo. If $repo is private, only an account that " +
+                        "can read it can download it: log gh in with one (gh auth login)$hint."
+                }
+
+                # The asset as downloaded, before anything is extracted from it: once it is unpacked and
+                # deleted, only the files a "sha256" pin names are left to check.
+                if ($assetPins) {
+                    $mismatch = Get-ContentPinMismatch $assetPins $destDir
+                    if ($mismatch) {
+                        throw "[$key] release $tag of $repo does not match its asset pin: $mismatch. " +
+                            "Refusing to extract it: either the asset was replaced under the same tag, or " +
+                            "the download is damaged. Fix the pin in testdata.json (both 'tag' and " +
+                            "'assetSha256') rather than the fixture."
+                    }
+                }
 
                 # Extract ZIP archives and remove the archive file
                 $zipFiles = Get-ChildItem -Path $destDir -Filter '*.zip'

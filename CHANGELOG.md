@@ -432,11 +432,14 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
   was deleted on 2026-11-13, and `giloushaker/nr-editor` was replaced by a one-commit repository on
   2026-11-17 (the editor now ships as a desktop app), taking the NR Editor snapshot's pinned commit with
   it. `setup.ps1` no longer clones `BSData/wh40k-9e`: it keeps a copy already on disk, and the
-  real-world tests that read one skip with that reason when there is none. `-SkipNrEditor` leaves the
-  NR Editor snapshot out, and the jobs that run no NR Editor lane pass it — `checks`, `thorough-ui-bs`,
-  `nr-conformance` and the nightly snapshot workflow, which also skips wh40k-9e; they had been failing
-  in their setup step. The jobs that do run those lanes still restore the snapshot from the Actions
-  cache. `DataSourceResolver.WarmCache` no longer throws: one uncloneable `dataSource`
+  real-world tests that read one skip with that reason when there is none. The NR Editor snapshot is
+  now a release asset of the private `WarHub/nr-editor-archive` — the gh-pages tree at `d756d17e`,
+  zipped, the copy the frozen lanes always replayed — and `testdata.json` pins it by tag and by the
+  asset's sha256 (`assetSha256`, checked before the asset is extracted); CI's setup token gains read
+  access to it, still `contents: read`. `-SkipNrEditor` leaves the snapshot out, for a run without the
+  NR Editor lanes or an account that cannot read the repository; the nightly snapshot workflow passes
+  it, and skips wh40k-9e. It had been failing in its setup step, as had `checks`, `thorough-ui-bs` and
+  `nr-conformance`, which now download the snapshot again. `DataSourceResolver.WarmCache` no longer throws: one uncloneable `dataSource`
   (`github:BSData/wh40k-10e@v10.6.0`) ended `FrozenNrRoster` and `FrozenNrUiRoster` in under a second,
   with none of their other specs run; now the lane runs, and a source that cannot be had fails only the
   specs that name it, in their own setup. The SDK pin moves to 10.0.405, the release with the 10.0.16

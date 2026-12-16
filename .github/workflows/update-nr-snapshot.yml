@@ -40,9 +40,10 @@ jobs:
           repositories: newrecruit-har,battlescribe-archive,battlescribe-spec
 
       # This job records a HAR and diffs it against a release; it reads none of the frozen NR Editor
-      # snapshot and none of wh40k-9e, and neither can be downloaded any more (setup.ps1 says why). It
-      # failed here every night from 2026-11-13, at the wh40k-9e clone. Nor does it run a spec, so it
-      # skips the specs' data sources: its token cannot read the private wh40k-10e copy, and under CI
+      # snapshot and none of wh40k-9e. wh40k-9e cannot be downloaded any more (setup.ps1 says why) — it
+      # failed here every night from 2026-11-13, at that clone — and the snapshot is in the private
+      # nr-editor-archive, which this job's token is not given. Nor does it run a spec, so it skips the
+      # specs' data sources: its token cannot read the private wh40k-10e copy either, and under CI
       # setup.ps1 fails on a source it cannot fetch.
       - name: Setup dependencies
         run: pwsh ./setup.ps1 -SkipWh40k -SkipNrEditor -SkipDataSources
