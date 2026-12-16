@@ -50,6 +50,35 @@ public sealed class DataSourceResolverTests
         Assert.Throws<DirectoryNotFoundException>(() => resolver.Resolve($"local:{missing}"));
     }
 
+    /// <summary>
+    /// <b>One unreachable source does not stop the warm-up.</b> Every aggregate lane warms the cache
+    /// before its first spec, and a throw there used to end the lane: when BSData/wh40k-10e became
+    /// uncloneable, FrozenNrRoster and FrozenNrUiRoster each failed in under a second and ran none of
+    /// their other specs. The source is still unresolvable afterwards — the specs that name it fail in
+    /// their own setup — and the reachable one is warmed in the same pass.
+    /// </summary>
+    [Fact]
+    public void WarmCache_LeavesAnUnresolvableSource_ToTheSpecsThatNameIt()
+    {
+        using var reachable = new TempDirectory();
+        var missing = Path.Combine(Path.GetTempPath(), Guid.NewGuid().ToString("N"));
+        var resolver = new DataSourceResolver();
+
+        resolver.WarmCache([SpecWith($"local:{missing}"), SpecWith($"local:{reachable.Path}")]);
+
+        Assert.Throws<DirectoryNotFoundException>(() => resolver.Resolve($"local:{missing}"));
+        Assert.Equal(reachable.Path, resolver.Resolve($"local:{reachable.Path}"));
+    }
+
+    private static Roster.SpecFile SpecWith(string dataSource) => new()
+    {
+        Id = $"warm-{Guid.NewGuid():N}",
+        Category = "test",
+        Description = "test",
+        Setup = new Roster.SetupDef { DataSource = dataSource },
+        Steps = [],
+    };
+
     private sealed class TempDirectory : IDisposable
     {
         public TempDirectory()

@@ -44,6 +44,14 @@ public sealed class DataSourceResolver
     /// before parallel execution so that git clones happen sequentially
     /// and parallel threads only hit cache hits.
     /// </summary>
+    /// <remarks>
+    /// A source that cannot be resolved here is left to the specs that name it: each one resolves it
+    /// again in its own setup and fails there, by name, with the same error. This pass is a warm-up,
+    /// not a gate. It used to throw, and every aggregate lane calls it before its first spec, so one
+    /// unreachable repository (BSData/wh40k-10e, gone with the BSData organisation on 2026-11-13) ended
+    /// the whole lane in under a second: FrozenNrRoster and FrozenNrUiRoster reported one failed test
+    /// and ran none of their ~400 other specs.
+    /// </remarks>
     public void WarmCache(IEnumerable<SpecFile> specs)
     {
         var seen = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
@@ -51,7 +59,15 @@ public sealed class DataSourceResolver
         {
             if (spec.Setup.DataSource is { Length: > 0 } uri && seen.Add(uri))
             {
-                Resolve(uri);
+                try
+                {
+                    Resolve(uri);
+                }
+                catch (Exception ex) when (ex is InvalidOperationException or IOException or UnauthorizedAccessException
+                    or NotSupportedException or FormatException)
+                {
+                    // Reported by every spec that names this source, from its own setup.
+                }
             }
         }
     }
