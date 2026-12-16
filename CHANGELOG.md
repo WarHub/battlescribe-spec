@@ -419,6 +419,20 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
   did. Dependabot waits five days before proposing a release (`cooldown`) and now watches the
   `.deps/wham` submodule.
 
+- **Setup and the aggregate lanes stop failing on inputs that no longer exist.** The BSData organisation
+  was deleted on 2026-11-13, and `giloushaker/nr-editor` was replaced by a one-commit repository on
+  2026-11-17 (the editor now ships as a desktop app), taking the NR Editor snapshot's pinned commit with
+  it. `setup.ps1` no longer clones `BSData/wh40k-9e`: it keeps a copy already on disk, and the
+  real-world tests that read one skip with that reason when there is none. `-SkipNrEditor` leaves the
+  NR Editor snapshot out, and the jobs that run no NR Editor lane pass it — `checks`, `thorough-ui-bs`,
+  `nr-conformance` and the nightly snapshot workflow, which also skips wh40k-9e; they had been failing
+  in their setup step. The jobs that do run those lanes still restore the snapshot from the Actions
+  cache. `DataSourceResolver.WarmCache` no longer throws: one uncloneable `dataSource`
+  (`github:BSData/wh40k-10e@v10.6.0`) ended `FrozenNrRoster` and `FrozenNrUiRoster` in under a second,
+  with none of their other specs run; now the lane runs, and the two `real-world/` specs that name it
+  fail in their own setup. The SDK pin moves to 10.0.405, the release with the 10.0.16 runtime's
+  security fixes.
+
 - **The test app runs on server GC, which takes about a fifth off `pre-push` on an 8-thread laptop
   (#534).** The `BsRoster` lane — `pre-push`'s critical path — is its two real-world specs, and they
   spend their time allocating inside the BattleScribe engine: run serially in one process, the lane
