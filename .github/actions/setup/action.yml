@@ -45,11 +45,12 @@ inputs:
     required: true
   setup-args:
     description: >-
-      Extra setup.ps1 switches: any of -SkipJavaAgent, -SkipWh40k, -SkipNrEditor, -Force, or empty.
-      -SkipPlaywright is not one of them — it follows `playwright`, so the browser cache and the install
-      cannot disagree. -SkipNrEditor is for a job that runs no NR Editor lane: the snapshot's pinned
-      commit is gone upstream, so only a job that restores it from the cache (`nr-caches: true`) can
-      have it.
+      Extra setup.ps1 switches: any of -SkipJavaAgent, -SkipWh40k, -SkipNrEditor, -SkipDataSources,
+      -Force, or empty. -SkipPlaywright is not one of them — it follows `playwright`, so the browser cache
+      and the install cannot disagree. -SkipNrEditor is for a job that runs no NR Editor lane: the
+      snapshot's pinned commit is gone upstream, so only a job that restores it from the cache
+      (`nr-caches: true`) can have it. -SkipDataSources is for a job that runs none of the specs naming a
+      `setup.dataSource` (the real-world ones): under CI those specs fail, never skip, without their data.
     required: true
   java:
     description: >-
@@ -90,7 +91,7 @@ runs:
         read -ra args <<< "$SETUP_ARGS"
         for a in "${args[@]}"; do
           case "$a" in
-            -SkipJavaAgent|-SkipWh40k|-SkipNrEditor|-Force) ;;
+            -SkipJavaAgent|-SkipWh40k|-SkipNrEditor|-SkipDataSources|-Force) ;;
             -SkipPlaywright) fail "pass playwright: false instead of -SkipPlaywright in setup-args" ;;
             *) fail "setup-args: '$a' is not a setup.ps1 switch this action passes on" ;;
           esac
@@ -119,8 +120,13 @@ runs:
       with:
         global-json-file: global.json
 
-    # Read-only: setup.ps1 only downloads release assets from these two repositories, so the token
-    # gets their contents to read and nothing else the App may hold there.
+    # Read-only: setup.ps1 downloads release assets from newrecruit-har and battlescribe-archive, and
+    # fetches wh40k-10e — the PRIVATE copy of BSData/wh40k-10e the real-world specs read
+    # (`github:WarHub/wh40k-10e@v10.6.0`) — into .testdata/datasource-cache, so the token gets those
+    # three repositories' contents to read and nothing else the App may hold there. Only the step below
+    # receives it, as GH_TOKEN: no test step needs a credential, and `gh repo clone` hands it to git for
+    # that one command, never into a URL or a git config. That data must stay out of anything this public
+    # repository publishes — no cache path, artifact or log here carries .testdata/datasource-cache.
     - name: Generate GitHub App token
       id: app-token
       uses: actions/create-github-app-token@v3.4.0
@@ -128,7 +134,7 @@ runs:
         client-id: ${{ inputs.app-client-id }}
         private-key: ${{ inputs.app-private-key }}
         owner: WarHub
-        repositories: newrecruit-har,battlescribe-archive
+        repositories: newrecruit-har,battlescribe-archive,wh40k-10e
         permission-contents: read
 
     # The BattleScribe project IKVM-compiles lib/battlescribe/lib/*.jar at build time, so every job

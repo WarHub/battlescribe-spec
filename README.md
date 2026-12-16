@@ -232,7 +232,8 @@ battlescribe-spec/
 ### Setup
 
 ```powershell
-# Clone data repositories (needed for real-world BattleScribe tests)
+# Fetch the test data and the BattleScribe app. The real-world specs' data (WarHub/wh40k-10e) is
+# private: without read access to it setup.ps1 says so, and those specs skip.
 ./setup.ps1
 ```
 

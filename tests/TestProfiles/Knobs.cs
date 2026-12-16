@@ -113,7 +113,7 @@ internal static class Knobs
         new("BS_UI_VALIDATION_TRACE", KnobKind.Default, ["BsRosterUi"],
             "1 makes the Java agent print every validation error with each id source that could name it"),
         new("BSSPEC_DATASOURCE_CACHE_DIR", KnobKind.Default, [],
-            "where the TestKit caches cloned real-world data sources"),
+            "where setup.ps1 fetches, and the TestKit reads, the specs' real-world data sources"),
 
         // ── Internal: set by the harness, or by a test on a child process it starts.
         new("BSSPEC_WORKER_INDEX", KnobKind.Internal, [],

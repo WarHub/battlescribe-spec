@@ -28,7 +28,10 @@ engines:
   battlescribe-ui: fail
 
 setup:
-  dataSource: "github:BSData/wh40k-10e@v10.6.0"
+  # WarHub/wh40k-10e is a PRIVATE copy of BSData/wh40k-10e at v10.6.0 (the same tree): the BSData
+  # organisation was deleted on 2026-11-13 and its repositories with it. ./setup.ps1 fetches it with
+  # your gh login when that can read it; without access this spec skips, saying so, and under CI it fails.
+  dataSource: "github:WarHub/wh40k-10e@v10.6.0"
 
 steps:
   - action: addForce

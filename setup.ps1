@@ -47,6 +47,15 @@
     from NewRecruit-eu/nr-editor), so a checkout without a copy on disk fails setup at that entry.
     The CI jobs that run the NR Editor lanes restore the snapshot from the Actions cache instead.
 
+.PARAMETER SkipDataSources
+    Do not fetch the data sources the roster specs name (`setup.dataSource: "github:Org/Repo@Ref"`), for
+    a run that drives none of those specs. Without the switch each one is fetched into the cache the
+    tests read (.testdata/datasource-cache/github/Org/Repo/Ref, or BSSPEC_DATASOURCE_CACHE_DIR) with
+    your gh login, so no test step clones anything or needs a credential. The real-world specs read
+    WarHub/wh40k-10e, a private copy of BSData/wh40k-10e (the BSData organisation was deleted on
+    2026-11-13): an account that cannot read it gets a [SKIP] here, and those specs skip with the same
+    explanation. Under CI (CI=true) a source that cannot be fetched fails setup instead.
+
 .PARAMETER LinkFrom
     Take what this script downloads — the test data, the BattleScribe app, ASM and the Liberica
     JDK — from another checkout it has already set up, as hard links: a new worktree is ready in
@@ -79,6 +88,7 @@ param(
     [switch]$SkipJavaAgent,
     [switch]$SkipWh40k,
     [switch]$SkipNrEditor,
+    [switch]$SkipDataSources,
     [string]$LinkFrom
 )
 
@@ -286,6 +296,59 @@ function Install-FromLinkSource {
     Write-Host "  [OK] Linked from $source" -ForegroundColor Green
 }
 
+# Fetch $Org/$Repo at $Ref into $Destination with the gh login, and return $null, or why it could not
+# as one line. Into a sibling first, so a failed fetch leaves whatever $Destination held as it was.
+#
+# `gh repo clone` hands git the credential for this one command (a credential helper on its command
+# line), so it never appears in a URL, a git config or the log; the checkout's .git is dropped anyway,
+# which takes the remote with it. Prompts are off: an account without access must fail here with a
+# reason, not wait at a credential prompt nobody in CI can answer. core.autocrlf is off so the files
+# are the tag's bytes on every OS.
+function Save-DataSource {
+    param(
+        [Parameter(Mandatory)][string]$Org,
+        [Parameter(Mandatory)][string]$Repo,
+        [Parameter(Mandatory)][string]$Ref,
+        [Parameter(Mandatory)][string]$Destination
+    )
+
+    $partial = "$Destination.partial"
+    if (Test-Path $partial) { Remove-Item $partial -Recurse -Force }
+    New-Item -ItemType Directory -Path (Split-Path $partial -Parent) -Force | Out-Null
+
+    $prompts = @{ GIT_TERMINAL_PROMPT = $env:GIT_TERMINAL_PROMPT; GCM_INTERACTIVE = $env:GCM_INTERACTIVE }
+    $env:GIT_TERMINAL_PROMPT = '0'
+    $env:GCM_INTERACTIVE = 'never'
+    try {
+        $log = (gh repo clone "$Org/$Repo" $partial -- --depth 1 --branch $Ref --quiet --config core.autocrlf=false 2>&1) -join "`n"
+        $failed = $LASTEXITCODE -ne 0
+    } catch {
+        $log = "$_"
+        $failed = $true
+    } finally {
+        foreach ($name in $prompts.Keys) {
+            if ($null -eq $prompts[$name]) { Remove-Item "env:$name" -ErrorAction SilentlyContinue }
+            else { Set-Item "env:$name" $prompts[$name] }
+        }
+    }
+
+    if ($failed) {
+        if (Test-Path $partial) { Remove-Item $partial -Recurse -Force }
+        $lines = @($log -split "`r?`n" | ForEach-Object { $_.Trim() } | Where-Object { $_ })
+        $reason = @($lines | Where-Object { $_ -match '^(fatal|error|GraphQL|HTTP|remote):' }) + $lines | Select-Object -First 1
+        return $(if ($reason) { $reason } else { 'gh repo clone failed' })
+    }
+
+    $commit = "$(git -C $partial rev-parse HEAD)".Trim()
+    Remove-Item (Join-Path $partial '.git') -Recurse -Force
+    # Written last, as for the testdata.json fixtures: the marker says the pinned ref is on disk.
+    $Ref | Out-File -FilePath (Join-Path $partial '.tag') -NoNewline -Encoding utf8
+    if (Test-Path $Destination) { Remove-Item $Destination -Recurse -Force }
+    Move-Item $partial $Destination
+    Write-Host "  [OK] Fetched to $Destination ($($commit.Substring(0, [Math]::Min(12, $commit.Length))))" -ForegroundColor Green
+    return $null
+}
+
 Write-Host "Setting up battlescribe-spec dependencies..." -ForegroundColor Cyan
 Write-Host "  Repo root: $repoRoot"
 Write-Host ""
@@ -323,6 +386,68 @@ if ($SkipWh40k) {
 } else {
     Write-Host "[SKIP] wh40k-9e: BSData/wh40k-9e can no longer be cloned (the BSData organisation was deleted on 2026-11-13)." -ForegroundColor DarkGray
     Write-Host "       The real-world tests that read it skip; WH40K_DATA_DIR points them at a directory you provide." -ForegroundColor DarkGray
+}
+
+# Spec data sources — the `github:Org/Repo@Ref` repositories roster specs name as setup.dataSource.
+#
+# Fetched here, into the cache DataSourceResolver reads, so that no test step clones anything or holds a
+# credential: in CI only this step has the token. The real-world specs read WarHub/wh40k-10e, a PRIVATE
+# copy of BSData/wh40k-10e at the same tag (the BSData organisation was deleted on 2026-11-13). Without
+# read access to a source, a contributor gets a [SKIP] here, and the specs that name it skip saying why
+# (DataSourcePolicy) — as the wh40k-9e tests do without their data. Under CI both are failures: its
+# token can read every source the specs name, so a copy missing there is a broken setup, never a skip.
+# A copy put at the destination by hand (no .tag marker) is used as it is when it cannot be fetched.
+$dataSourceCache = if ($env:BSSPEC_DATASOURCE_CACHE_DIR) { $env:BSSPEC_DATASOURCE_CACHE_DIR } else { Join-Path $testdataDir 'datasource-cache' }
+$dataSources = @(Get-ChildItem (Join-Path $repoRoot 'specs') -Recurse -File -Filter '*.yaml' |
+    Select-String -Pattern '^\s*dataSource:\s*["'']?github:([\w.-]+)/([\w.-]+)@([^"''\s#]+)["'']?\s*(#.*)?$' |
+    ForEach-Object { [pscustomobject]@{ Org = $_.Matches[0].Groups[1].Value; Repo = $_.Matches[0].Groups[2].Value; Ref = $_.Matches[0].Groups[3].Value } } |
+    Sort-Object Org, Repo, Ref -Unique)
+
+if ($SkipDataSources) {
+    Write-Host "[SKIP] spec data sources (-SkipDataSources)" -ForegroundColor DarkGray
+} else {
+    foreach ($ds in $dataSources) {
+        $dsName = "github:$($ds.Org)/$($ds.Repo)@$($ds.Ref)"
+        $dsRef = $ds.Ref
+        $dsDest = Join-Path $dataSourceCache 'github' $ds.Org $ds.Repo $ds.Ref
+        $dsMismatch = { param($dir) Get-PinMismatch $dsRef $null $dir }
+        Write-Host "[$dsName] data source" -ForegroundColor Cyan
+
+        if (-not $Force -and -not (& $dsMismatch $dsDest)) {
+            Write-Host "  [OK] Already fetched ($dsRef)" -ForegroundColor Green
+            continue
+        }
+
+        $why = if ($LinkFrom) {
+            # Like every other -LinkFrom item: linked when the other checkout has it, never downloaded.
+            $dsLinkSource = Join-Path $LinkFrom ([IO.Path]::GetRelativePath($repoRoot, $dsDest))
+            if (-not $env:BSSPEC_DATASOURCE_CACHE_DIR -and (Test-Path $dsLinkSource)) {
+                Install-FromLinkSource $dsName $dsDest $dsMismatch -SkipWith '-SkipDataSources'
+                $null
+            } else {
+                "-LinkFrom never downloads, and $LinkFrom has no copy to link"
+            }
+        } else {
+            Save-DataSource -Org $ds.Org -Repo $ds.Repo -Ref $ds.Ref -Destination $dsDest
+        }
+        if (-not $why) { continue }
+
+        if ($env:CI -eq 'true') {
+            throw "[$dsName] could not be fetched: $why. Under CI (CI=true) every data source the specs name " +
+                "must be fetched here — the specs that name it would otherwise fail. Give the setup action's " +
+                "token read access to $($ds.Org)/$($ds.Repo) (its ``repositories`` in .github/actions/setup/action.yml), " +
+                "or pass -SkipDataSources in a job that runs none of those specs."
+        }
+        $handPlaced = (Test-Path $dsDest) -and @(Get-ChildItem $dsDest -Force | Where-Object Name -ne '.git').Count -gt 0
+        if ($handPlaced) {
+            Write-Host "  [OK] Could not fetch it ($why); the copy already at $dsDest is used as it is." -ForegroundColor Yellow
+            continue
+        }
+        Write-Host "[SKIP] $dsName could not be fetched: $why" -ForegroundColor DarkGray
+        Write-Host "       If $($ds.Org)/$($ds.Repo) is private, only an account with read access to it can fetch it:" -ForegroundColor DarkGray
+        Write-Host "       log gh in with one (gh auth login) and run ./setup.ps1 again. Until then the specs that" -ForegroundColor DarkGray
+        Write-Host "       read it skip, saying so; a copy of its tree at $dsDest is used as it is." -ForegroundColor DarkGray
+    }
 }
 
 if (Test-Path $configPath) {

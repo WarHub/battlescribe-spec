@@ -112,6 +112,8 @@ jobs:
       # only the BattleScribe app (the build IKVM-compiles it) and a plain JDK for the engine-jar patch.
       # -SkipNrEditor: the NR Editor snapshot's pinned commit is gone upstream (setup.ps1 says more), and
       # only the jobs that restore it from the cache can have it; no test here reads it.
+      # -SkipDataSources: no step here runs a spec that names a `setup.dataSource` (the reference-adapter
+      # step filters to kitchen-sink and category/), so the private wh40k-10e copy is not fetched.
       # `$/` is this repository at the workflow's own commit. `./` would be whatever is in the workspace,
       # and the lockfile (.github/workflows/actions.lock) cannot cover the actions such an action calls.
       - name: Set up
@@ -119,7 +121,7 @@ jobs:
         with:
           app-client-id: ${{ vars.WARHUB_BOT_APP_CLIENT_ID }}
           app-private-key: ${{ secrets.WARHUB_BOT_APP_PRIVATE_KEY }}
-          setup-args: -SkipJavaAgent -SkipWh40k -SkipNrEditor
+          setup-args: -SkipJavaAgent -SkipWh40k -SkipNrEditor -SkipDataSources
           java: plain
           nr-caches: 'false'
           playwright: 'false'
@@ -330,13 +332,14 @@ jobs:
           fetch-depth: 0
           persist-credentials: false
       # Every engine this job drives: both NR snapshots, the browsers, and the BS desktop app with its
-      # Java agent (which needs the JavaFX JDK).
+      # Java agent (which needs the JavaFX JDK). -SkipDataSources: every lane here drives kitchen-sink
+      # specs only, none of which names a `setup.dataSource`.
       - name: Set up
         uses: $/.github/actions/setup
         with:
           app-client-id: ${{ vars.WARHUB_BOT_APP_CLIENT_ID }}
           app-private-key: ${{ secrets.WARHUB_BOT_APP_PRIVATE_KEY }}
-          setup-args: -SkipWh40k
+          setup-args: -SkipWh40k -SkipDataSources
           java: jdk-fx
           nr-caches: 'true'
           playwright: 'true'

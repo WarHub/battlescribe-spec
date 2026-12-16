@@ -248,7 +248,9 @@ what `setup.ps1` provisions, and says so rather than leaving a green run that ne
 frozen lane that skips whole for want of its snapshot fails the run with exit 8, naming the lane and
 the fix; with no Playwright browsers the browser tests fail outright (exit 2), and the lanes that went
 empty are named with the fix all the same. Its skips are specs that opt an engine out and, without the
-wh40k data, the real-world tests. The critical path is the in-process `BsRoster` lane, not any UI lane.
+wh40k data, the real-world tests — and the two real-world specs, whose data (the private
+WarHub/wh40k-10e) `setup.ps1` fetches only for an account that can read it. Under CI those two fail
+instead of skipping. The critical path is the in-process `BsRoster` lane, not any UI lane.
 
 **Not in `pre-push`:** the BattleScribe desktop-app lanes (`bs-ui-roster`, `bs-ui-gamedata` — run them
 when you touch the BS UI drivers or `src/bs-ui-java-agent/`), the live lanes that open sessions on

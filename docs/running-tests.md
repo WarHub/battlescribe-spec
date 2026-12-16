@@ -251,6 +251,13 @@ and keeps a copy that is already there. `pre-push` includes them, and they skip 
 `dotnet test --project tests/BattleScribeSpec.Tests.csproj --filter "FullyQualifiedName~RealWorld"`;
 without the data every row skips, and the run exits 8.
 
+The two **real-world specs** (`specs/roster/real-world/`) read `github:WarHub/wh40k-10e@v10.6.0`, a
+private copy of BSData/wh40k-10e at that tag. `./setup.ps1` fetches it into
+`.testdata/datasource-cache/` with your `gh` login (`-SkipDataSources` leaves it out). An account that
+cannot read it gets a `[SKIP]` there, and every lane skips the two specs with the same explanation; a copy
+of the tree put at the path the message names is used as it is. Under CI (`CI=true`) both are failures,
+never skips: CI's setup token can read it, so a missing copy there is a broken setup.
+
 ## Proving a guard can fail
 
 A guard — a test or lint meant to go red when something breaks — passing the repository says nothing about

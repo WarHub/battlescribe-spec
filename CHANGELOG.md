@@ -429,9 +429,24 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
   in their setup step. The jobs that do run those lanes still restore the snapshot from the Actions
   cache. `DataSourceResolver.WarmCache` no longer throws: one uncloneable `dataSource`
   (`github:BSData/wh40k-10e@v10.6.0`) ended `FrozenNrRoster` and `FrozenNrUiRoster` in under a second,
-  with none of their other specs run; now the lane runs, and the two `real-world/` specs that name it
-  fail in their own setup. The SDK pin moves to 10.0.405, the release with the 10.0.16 runtime's
-  security fixes.
+  with none of their other specs run; now the lane runs, and a source that cannot be had fails only the
+  specs that name it, in their own setup. The SDK pin moves to 10.0.405, the release with the 10.0.16
+  runtime's security fixes.
+
+- **The real-world specs read a private copy of wh40k-10e, and CI fetches it in setup.** The two
+  `real-world/` specs now name `github:WarHub/wh40k-10e@v10.6.0`, a private repository holding
+  `BSData/wh40k-10e` at that tag, tree for tree. `setup.ps1` fetches every `github:` source the specs
+  name into `.testdata/datasource-cache/` with the `gh` login (`gh repo clone`, which hands git the
+  credential for that one command; the checkout's `.git` is dropped), so no test step clones anything or
+  needs a credential; CI's setup token gains read access to `wh40k-10e` for it, and stays
+  `contents: read`. An account without access gets a `[SKIP]` from `setup.ps1`, and the test lanes skip
+  the specs that name the source with the same explanation (`SpecResult.MissingDataSource`,
+  `DataSourcePolicy`) — as the wh40k-9e tests skip without their data. Under CI (`CI=true`) both are
+  failures, never skips, whatever the spec expects of the engine: CI's token can read the source, so a
+  copy missing there is a broken setup. `-SkipDataSources` leaves the sources out, for `checks`, `smoke`
+  and the snapshot workflow, which run none of those specs. `DataSourceResolver` runs git with its
+  credential prompts off and names, when a clone fails, the source, the path a copy would go to, git's
+  reason and the two ways to get one.
 
 - **The test app runs on server GC, which takes about a fifth off `pre-push` on an 8-thread laptop
   (#534).** The `BsRoster` lane — `pre-push`'s critical path — is its two real-world specs, and they
