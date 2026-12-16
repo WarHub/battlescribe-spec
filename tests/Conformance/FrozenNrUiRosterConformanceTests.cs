@@ -133,6 +133,26 @@ public sealed class FrozenNrUiRosterConformanceTests
             engine.Cleanup();
             skippedSteps.Record(specName, result);
 
+            // Before the expectation: a spec that could not start proved nothing about this driver —
+            // above all not the expected failure a `newrecruit-ui: fail` declares. A skip off CI, a
+            // failure under it (DataSourcePolicy).
+            if (result.MissingDataSource is { } missing)
+            {
+                if (DataSourcePolicy.MissingDataFails)
+                {
+                    failures.Add(DataSourcePolicy.FailureReason(specName, missing));
+                    lane.Completed(specName, AggregateLaneRun.Failed, clock.Elapsed);
+                }
+                else
+                {
+                    skipped++;
+                    _output.WriteLine($"{LogPrefix}[SKIPPED] {DataSourcePolicy.SkipReason(specName, missing)}");
+                    lane.Completed(specName, AggregateLaneRun.SkippedNoData, clock.Elapsed);
+                }
+
+                continue;
+            }
+
             if (result.Passed && expectedToFail)
             {
                 failures.Add($"Spec '{specName}' was expected to fail on {EngineName} but now passes!");

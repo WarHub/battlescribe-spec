@@ -79,6 +79,12 @@ internal sealed class AggregateLaneRun
     /// <summary>A spec declared <c>fail</c> for the lane's engine that now passes — a failure of the run.</summary>
     public const string UnexpectedPass = "unexpected-pass";
 
+    /// <summary>
+    /// A spec that could not start because its data source is not on this machine, off CI
+    /// (<see cref="DataSourcePolicy"/>); under CI the same spec is <see cref="Failed"/>.
+    /// </summary>
+    public const string SkippedNoData = "skipped-no-data";
+
     private readonly ITestOutputHelper _output;
     private readonly string _logPrefix;
     private readonly Lock _gate = new();

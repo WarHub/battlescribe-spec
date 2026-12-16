@@ -80,6 +80,25 @@ public sealed class LiveNrRosterConformanceTests
                     var result = runner.Run(spec);
                     skippedSteps.Record(specName, result);
 
+                    // Before the expectation: a spec that could not start proved nothing about this
+                    // engine. A skip off CI, a failure under it (DataSourcePolicy).
+                    if (result.MissingDataSource is { } missing)
+                    {
+                        if (DataSourcePolicy.MissingDataFails)
+                        {
+                            failures.Add(DataSourcePolicy.FailureReason(specName, missing));
+                            lane.Completed(specName, AggregateLaneRun.Failed, clock.Elapsed);
+                        }
+                        else
+                        {
+                            Interlocked.Increment(ref skipped);
+                            _output.WriteLine($"{LogPrefix}[SKIPPED] {DataSourcePolicy.SkipReason(specName, missing)}");
+                            lane.Completed(specName, AggregateLaneRun.SkippedNoData, clock.Elapsed);
+                        }
+
+                        return;
+                    }
+
                     if (result.Passed && expectedToFail)
                     {
                         failures.Add($"Spec '{specName}' was expected to fail on {EngineName} but now passes!");
