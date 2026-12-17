@@ -8,6 +8,14 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
 ### Added
 
+- **wham's roster exports have snapshots of their own.** `roster-fractional-cost-export` and
+  `protocol-kitchen-sink` (step `exported-roster`) now carry a `.wham.ros` override, so wham's
+  conformance suite compares its export with its own record instead of with NewRecruit's base. The
+  fractional-cost one is the BattleScribe document byte for byte. The kitchen-sink one differs from
+  BattleScribe's where wham does not yet write what BattleScribe does — rules, profiles, force
+  publications, and a zero cost for every cost type an entry does not declare — and in writing whole
+  numbers without `.0`, as NewRecruit does.
+
 - **Specs can address New Recruit's live client alone, as `newrecruit-live`.** The live roster lane
   (`nr-live-conformance`) reads that `engines:` key first and `newrecruit` after it, as the UI lanes do
   with theirs, and hands it to `RosterRunner` as its concrete identity; no other lane reads it. The first
