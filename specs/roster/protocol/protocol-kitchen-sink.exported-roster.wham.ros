@@ -1,0 +1,68 @@
+<?xml version="1.0" encoding="UTF-8" standalone="yes"?>
+<roster id="${{ match('[- 0-9A-Za-z()_.:]+') }}" name="protocol-kitchen-sink" battleScribeVersion="2.03" gameSystemId="ks-gs" gameSystemName="Kitchen Sink GS" gameSystemRevision="1" xmlns="http://www.battlescribe.net/schema/rosterSchema">
+  <costs>
+    <cost name="pts" typeId="ct-pts" value="320"/>
+    <cost name="power" typeId="ct-power" value="14"/>
+  </costs>
+  <costLimits>
+    <costLimit name="pts" typeId="ct-pts" value="200"/>
+  </costLimits>
+  <forces>
+    <force id="${{ steps.add-battalion.forceId }}" name="Battalion" entryId="fe-battalion" customName="Alpha Strike Force" publicationId="pub-core" page="10" catalogueId="cat-1" catalogueRevision="1" catalogueName="Test Catalogue">
+      <customNotes>Main battle group</customNotes>
+      <selections>
+        <selection id="${{ steps.add-battalion.selections.se-required }}" name="Required Unit" entryId="se-required" number="1" type="unit">
+          <categories>
+            <category id="${{ match('[- 0-9A-Za-z()_.:]+') }}" name="Elites" entryId="cat-elites" primary="true"/>
+          </categories>
+        </selection>
+        <selection id="${{ steps.select-commander.selectionId }}" name="Commander" entryId="se-commander" customName="The General" number="1" type="unit">
+          <customNotes>Veteran commander</customNotes>
+          <selections>
+            <selection id="${{ steps.select-bold.selectionId }}" name="Bold" entryId="se-cmd-trait-bold" entryGroupId="seg-cmd-traits" number="1" type="upgrade"/>
+          </selections>
+          <costs>
+            <cost name="pts" typeId="ct-pts" value="100"/>
+            <cost name="power" typeId="ct-power" value="4"/>
+          </costs>
+          <categories>
+            <category id="${{ match('[- 0-9A-Za-z()_.:]+') }}" name="HQ" entryId="cat-hq" primary="true"/>
+          </categories>
+        </selection>
+        <selection id="${{ steps.select-infantry-2.selectionId }}" name="Infantry Squad" entryId="se-infantry" publicationId="pub-core" page="42" number="1" type="unit">
+          <costs>
+            <cost name="pts" typeId="ct-pts" value="100"/>
+            <cost name="power" typeId="ct-power" value="5"/>
+          </costs>
+          <categories>
+            <category id="${{ match('[- 0-9A-Za-z()_.:]+') }}" name="Troops" entryId="cat-troops" primary="true"/>
+          </categories>
+        </selection>
+        <selection id="${{ steps.duplicate-infantry.selectionId }}" name="Infantry Squad" entryId="se-infantry" publicationId="pub-core" page="42" number="1" type="unit">
+          <selections>
+            <selection id="${{ match('[- 0-9A-Za-z()_.:]+') }}" name="Trooper" entryId="se-inf-trooper" number="2" type="model">
+              <costs>
+                <cost name="pts" typeId="ct-pts" value="20"/>
+              </costs>
+            </selection>
+          </selections>
+          <costs>
+            <cost name="pts" typeId="ct-pts" value="100"/>
+            <cost name="power" typeId="ct-power" value="5"/>
+          </costs>
+          <categories>
+            <category id="${{ match('[- 0-9A-Za-z()_.:]+') }}" name="Troops" entryId="cat-troops" primary="true"/>
+          </categories>
+        </selection>
+      </selections>
+      <categories>
+        <category id="${{ match('[- 0-9A-Za-z()_.:]+') }}" name="Uncategorised" entryId="(No Category)" primary="false"/>
+        <category id="${{ steps.add-battalion.categories.cat-hq }}" name="HQ" entryId="cat-hq" customName="Command HQ" primary="false">
+          <customNotes>HQ deployment notes</customNotes>
+        </category>
+        <category id="${{ steps.add-battalion.categories.cat-troops }}" name="Troops" entryId="cat-troops" primary="false"/>
+        <category id="${{ steps.add-battalion.categories.cat-elites }}" name="Elites" entryId="cat-elites" primary="false"/>
+      </categories>
+    </force>
+  </forces>
+</roster>
