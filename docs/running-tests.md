@@ -14,7 +14,7 @@ applications built on xunit.v3. Each builds to an executable
 (`artifacts/bin/BattleScribeSpec.Tests/debug/BattleScribeSpec.Tests.exe`, without the `.exe` off Windows)
 and the tests run inside that process; there is no separate test host. `global.json`'s
 `"test": {"runner": "Microsoft.Testing.Platform"}` is what puts `dotnet test` on the platform — without it
-the .NET 10 SDK runs `dotnet test` the old way, which these projects cannot run at all
+the .NET SDK (10 and 11 alike) runs `dotnet test` the old way, which these projects cannot run at all
 (`ToolchainPinDriftTests.GlobalJson_SelectsTheTestingPlatformRunner`).
 
 | You run | What starts | What you see |

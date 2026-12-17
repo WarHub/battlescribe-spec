@@ -1,6 +1,9 @@
 <Project Sdk="Microsoft.NET.Sdk">
 
   <PropertyGroup>
+    <!-- net10.0 as well as net11.0: wham builds this project from source (LibraryTargetFrameworks, Directory.Build.props). -->
+    <TargetFramework />
+    <TargetFrameworks>$(LibraryTargetFrameworks)</TargetFrameworks>
     <RootNamespace>BattleScribeSpec</RootNamespace>
     <Description>BattleScribe conformance spec test kit — run declarative YAML specs against any roster editing engine.</Description>
     <IsAotCompatible>true</IsAotCompatible>
