@@ -612,7 +612,13 @@ $asmVersion = '9.7'
 $asmSha256 = 'ADF46D5E34940BDF148ECDD26A9EE8EEA94496A72034FF7141066B3EEA5C4E9D'
 $asmDir = Join-Path $repoRoot 'lib/asm'
 $asmJar = Join-Path $asmDir "asm-$asmVersion.jar"
-$asmUrl = "https://repo1.maven.org/maven2/org/ow2/asm/asm/$asmVersion/asm-$asmVersion.jar"
+$asmPath = "org/ow2/asm/asm/$asmVersion/asm-$asmVersion.jar"
+# Maven Central answers shared CI addresses with 429 at times, so Google's mirror of it is the second
+# source. The hash above decides what is accepted, whichever of them served it.
+$asmUrls = @(
+    "https://repo1.maven.org/maven2/$asmPath"
+    "https://maven-central.storage-download.googleapis.com/maven2/$asmPath"
+)
 
 $asmMismatch = { param($dir) Get-ContentPinMismatch ([pscustomobject]@{ "asm-$asmVersion.jar" = $asmSha256 }) $dir }
 if (-not $Force -and -not (& $asmMismatch $asmDir)) {
@@ -624,8 +630,20 @@ if (-not $Force -and -not (& $asmMismatch $asmDir)) {
     New-Item -ItemType Directory -Path $asmDir -Force | Out-Null
     Write-Host "  Downloading asm-$asmVersion.jar..." -ForegroundColor Yellow
     $ProgressPreference = 'SilentlyContinue'
-    Invoke-WebRequest -Uri $asmUrl -OutFile $asmJar -UseBasicParsing
+    $asmErrors = @()
+    foreach ($asmUrl in $asmUrls) {
+        try {
+            Invoke-WebRequest -Uri $asmUrl -OutFile $asmJar -UseBasicParsing -MaximumRetryCount 2 -RetryIntervalSec 5
+            break
+        } catch {
+            $asmErrors += "${asmUrl}: $($_.Exception.Message)"
+            Write-Host "  $($asmErrors[-1])" -ForegroundColor Yellow
+        }
+    }
     $ProgressPreference = 'Continue'
+    if ($asmErrors.Count -eq $asmUrls.Count) {
+        throw "ASM $asmVersion could not be downloaded:`n  $($asmErrors -join "`n  ")"
+    }
     $actual = (Get-FileHash $asmJar -Algorithm SHA256).Hash
     if ($actual -ne $asmSha256) {
         Remove-Item $asmJar -Force
@@ -680,7 +698,7 @@ if ($SkipJavaAgent -or $env:CI -eq 'true') {
 
         Write-Host "  Downloading $assetName..." -ForegroundColor Yellow
         $ProgressPreference = 'SilentlyContinue'
-        Invoke-WebRequest -Uri $downloadUrl -OutFile $archivePath -UseBasicParsing
+        Invoke-WebRequest -Uri $downloadUrl -OutFile $archivePath -UseBasicParsing -MaximumRetryCount 2 -RetryIntervalSec 5
         $ProgressPreference = 'Continue'
 
         # Extract into staging, then normalize so the JDK home is ALWAYS $libericaDir itself
