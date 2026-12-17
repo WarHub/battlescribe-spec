@@ -25,7 +25,7 @@ services:
     # adapter and name it as a connectable:
     #
     #   volumes:
-    #     - ../path/to/your/adapter/bin/Release/net10.0:/adapter:ro
+    #     - ../path/to/your/adapter/bin/Release/net11.0:/adapter:ro
     #   command:
     #     - run
     #     - --all

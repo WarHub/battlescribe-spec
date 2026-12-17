@@ -183,6 +183,12 @@ second record is what let #559 pass a band check and fail the image build) or st
 `global.json`, or if a .NET runtime image leaves the channel of the `TargetFramework` — which, not
 `global.json`, is what the app needs to start.
 
+**Two projects build for .NET 10 as well as .NET 11.** wham builds `BattleScribeSpec.TestKit`, and
+`BattleScribeSpec.Telemetry` under it, from its `lib/battlescribe-spec` submodule for `net10.0` and
+`net11.0`, so those two take `LibraryTargetFrameworks` from `Directory.Build.props`; every other project
+is `net11.0`. Code in them must compile for both, so no API that is new in .NET 11. The repository stays
+on C# 14 (`LangVersion`) until a change of its own adopts C# 15.
+
 **What makes CI run the thorough suites is one file: [`scripts/ci-gate.json`](scripts/ci-gate.json).**
 A PR that edits one of its `thoroughInputs` — `testdata.json`, `Directory.Packages.props`,
 `global.json`, the CI definition, the test profiles and projects, among others, each with the reason
