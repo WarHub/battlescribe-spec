@@ -1057,6 +1057,10 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
 ### Fixed
 
+- **`setup.ps1` survives a rate limit at Maven Central.** The ASM download had one attempt, so a 429
+  failed whole CI jobs. It now retries, then falls back to Google's mirror of Maven Central; the
+  pinned SHA-256 still decides what is accepted.
+
 - **The live NR roster driver finds its roster in New Recruit's current client.** Before driving a roster,
   the driver checks that New Recruit's own route lookup (`lists.findListByKey`) resolves the row it
   wrote, and it asked with the `[id, bsid]` pair of the system — the one shape the client the frozen HAR
