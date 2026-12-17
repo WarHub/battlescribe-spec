@@ -1065,6 +1065,14 @@ public static class NrUiActions
             return;
         }
 
+        // Names and notes are supporter features, so the fake supporter set during setup has to
+        // still be there. On the live site it is not: NR's autoLogin() runs after setup, finds no
+        // login token, and sets the user back to null, so "Rename Unit" opened the "Support New
+        // Recruit" dialog and the step timed out waiting for the name field (39.17, nr-ui-live).
+        // Frozen replay never makes that late call. Setting it again here, right before the controls
+        // it unlocks, holds on both.
+        await NrUiSetup.BypassSupporterPaywallAsync(page);
+
         if (selectionId is not null)
         {
             await SetSelectionCustomizationAsync(page, selectionId, customName, customNotes);

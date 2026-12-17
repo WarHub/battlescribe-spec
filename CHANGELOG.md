@@ -444,6 +444,9 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
   picker is found again (39.17 moved `faction-select` from the native `select` to the picker around
   it, and the driver, finding none, built a second catalogue's force against the first), and the
   driver now reads the catalogue back off every force it adds, so a picker it misses fails the step.
+  On the live site the driver sets its supporter stand-in again right before names and notes:
+  39.17's `autoLogin()` runs after setup, finds no login token and clears the user, so `nr-ui-live`
+  stopped at "Rename Unit" behind the supporter dialog.
   Behaviour that changed between 37.6 and 39.17, as the specs show it:
   `roundtrip-load-schema-version-mismatch` — 39.17 runs BattleScribe's old format upgrades on a roster that declares
   `battleScribeVersion="1.15b"`, and loads it with its force and no selections (0 pts; 37.6 loaded it in
