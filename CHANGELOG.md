@@ -426,6 +426,10 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
   never overwrites one. Its two bot tokens are each minted for the one repository they write. The
   desktop build routes by hash, where `location.search` is empty, so the 21 places that read the open
   file's `id` and `systemId` from it now read the editor's router (`NrEditorStore.RouteQueryJs`).
+  Every import now feeds the file input in the add-system menu, never the first one on the page: the
+  systems page is kept alive between visits, and on a revisit it shows its empty-state input until a
+  refresh it starts on arrival removes it, so a driver that took that input could lose it before
+  setting the file (`export/openfile-inline` timed out that way once in CI).
   `nr-editor-frozen` gives 114 passed and 7 skipped of 121 on both builds, `nr-editor-ui-frozen` 5 of 5,
   and `bs-spec run --all --gamedata` gives the same per-spec verdicts and failure texts on both, for
   both NR GameData engines.

@@ -47,11 +47,16 @@ public static class NrEditorStore
     private const int ImportViewTimeoutMs = 10_000;
 
     /// <summary>
-    /// The import page's "add system" menu button. The file input it holds is rendered only while the
-    /// menu is open, and it is the only input on the page once any system is stored; the page's
-    /// empty-state input is gone by then.
+    /// The import page's "add system" menu button. The file input the drivers use is the one in the
+    /// menu, rendered while the menu is open (<see cref="GoToImportAsync"/> says why not any other).
     /// </summary>
     private const string ImportMenuSelector = "button.add";
+
+    /// <summary>
+    /// From the menu button to the file input in its menu: the button and the menu it opens share a
+    /// container, which holds no other file input.
+    /// </summary>
+    private const string ImportMenuInputFromButton = "xpath=..//input[@type='file']";
 
     /// <summary>
     /// How long an import gets to show up in the store before it is read as declined. Generous on
@@ -257,8 +262,8 @@ public static class NrEditorStore
             }
             catch (Exception ex) when (ex is TimeoutException or PlaywrightException)
             {
-                missing = [$"a file import on the 'system' route — an input[type=file], or a '{ImportMenuSelector}' menu "
-                    + $"holding one ({Compact(ex.Message)})"];
+                missing = [$"a file import on the 'system' route — a '{ImportMenuSelector}' menu holding an "
+                    + $"input[type=file] ({Compact(ex.Message)})"];
             }
         }
 
@@ -296,10 +301,22 @@ public static class NrEditorStore
             name);
 
     /// <summary>
-    /// Puts the page on the editor's import view (the <c>system</c> route) and returns its file input.
-    /// The input in the add-system menu exists only while the menu is open, and the page is kept alive
-    /// between visits, so the menu may still be open from the last import — it is clicked only when
-    /// no input is there, since a click on an open menu closes it.
+    /// Puts the page on the editor's import view (the <c>system</c> route) and returns the file input in
+    /// its add-system menu, opening the menu when it is closed.
+    /// <para>
+    /// <b>Only the menu's input, never the first file input on the page.</b> With no system stored the
+    /// view also shows an empty-state import ("…or import individual files"), and the view is kept alive
+    /// between visits: on a revisit it comes back as it was left, empty state included, and only
+    /// replaces that with the system list once the refresh its <c>activated</c> hook starts has read
+    /// IndexedDB. Taking whichever input was there let a revisit pick the stale one, skip opening the
+    /// menu, and then wait out the timeout in <c>SetInputFilesAsync</c> for an input the refresh had
+    /// removed. The menu closes only on a click, elsewhere on the page or on one of its items, so its
+    /// input stays put between finding it and setting the files.
+    /// </para>
+    /// <para>
+    /// The menu is clicked only when its input is absent: it may still be open from the last import,
+    /// and a click on an open menu closes it.
+    /// </para>
     /// </summary>
     private static async Task<ILocator> GoToImportAsync(IPage page)
     {
@@ -307,14 +324,14 @@ public static class NrEditorStore
         var menu = page.Locator(ImportMenuSelector);
         await menu.WaitForAsync(new LocatorWaitForOptions { State = WaitForSelectorState.Visible, Timeout = ImportViewTimeoutMs });
 
-        var input = page.Locator("input[type=file]");
+        var input = menu.Locator(ImportMenuInputFromButton);
         if (await input.CountAsync() == 0)
         {
             await menu.ClickAsync(new LocatorClickOptions { Timeout = ImportViewTimeoutMs });
         }
 
-        await input.First.WaitForAsync(new LocatorWaitForOptions { State = WaitForSelectorState.Attached, Timeout = ImportViewTimeoutMs });
-        return input.First;
+        await input.WaitForAsync(new LocatorWaitForOptions { State = WaitForSelectorState.Attached, Timeout = ImportViewTimeoutMs });
+        return input;
     }
 
     /// <summary>
