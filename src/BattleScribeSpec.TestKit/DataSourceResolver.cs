@@ -8,6 +8,15 @@ public sealed class DataSourceResolver
 {
     private static readonly Regex ShaRegex = new("^[0-9a-fA-F]{40}$", RegexOptions.Compiled);
     private static readonly object GitLock = new();
+
+    /// <summary>
+    /// GitHub organisations a <c>github:</c> source is never cloned from, because their name no longer
+    /// belongs to the people who published the data. The BSData organisation was deleted on 2026-11-13,
+    /// and GitHub lets anyone register a deleted organisation's name 90 days later (about 2027-02-11):
+    /// from then on a clone of <c>github:BSData/…</c> would fetch whatever the new owner publishes under
+    /// that name. A copy already in the cache is still used, since nothing is fetched for it.
+    /// </summary>
+    private static readonly HashSet<string> RetiredOrganisations = new(StringComparer.OrdinalIgnoreCase) { "BSData" };
     private readonly string _cacheDir;
     private readonly string _remoteBase;
 
@@ -123,6 +132,11 @@ public sealed class DataSourceResolver
             return cachePath;
         }
 
+        if (RetiredOrganisations.Contains(uri.Org))
+        {
+            throw new DataSourceUnavailableException(Retired(uri, cachePath));
+        }
+
         // Serialize git clones to prevent races when parallel threads
         // resolve the same datasource (safety net — primary mechanism
         // is WarmCache called before parallel execution)
@@ -199,6 +213,16 @@ public sealed class DataSourceResolver
             + "github: data source the specs name into this cache, with your gh login. Without access, put a copy of that tree at "
             + "that path (BSSPEC_DATASOURCE_CACHE_DIR moves the cache).";
     }
+
+    /// <summary>
+    /// Why a source from a <see cref="RetiredOrganisations">retired organisation</see> is not cloned, and
+    /// the one way to still run the specs that name it: a copy put in the cache by hand.
+    /// </summary>
+    private static string Retired(DataSourceUri uri, string cachePath) =>
+        $"Data source '{uri.Raw}' is not on this machine: '{cachePath}' holds no copy, and it is not cloned. "
+        + $"The {uri.Org} organisation on GitHub was deleted on 2026-11-13, and anyone may register its name again "
+        + "(from about 2027-02-11), so a clone could fetch whatever the new owner publishes. Name a source you trust, "
+        + "or put a copy of that tree you trust at that path (BSSPEC_DATASOURCE_CACHE_DIR moves the cache).";
 
     private static void TryDelete(string path)
     {

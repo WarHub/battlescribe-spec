@@ -1057,6 +1057,16 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
 ### Fixed
 
+- **Nothing is cloned from the deleted BSData organisation any more.** GitHub lets anyone register a
+  deleted organisation's name 90 days later, about 2027-02-11 for BSData, and a spec naming
+  `github:BSData/…` would then have fetched the new owner's data: `DataSourceResolver` cloned whatever
+  `github:` source a spec named, and `setup.ps1` fetched every one the specs name. Both now refuse that
+  organisation, whatever its case, with the reason; the resolver throws `DataSourceUnavailableException`,
+  so such a spec skips on a contributor's machine and fails under CI, as for any source that cannot be
+  had. A copy already in the cache is still used: nothing is fetched for it, and muster seeds the cache
+  that way from a data repository's own checkout. No spec here names BSData; older pins of this
+  repository still do (`github:BSData/wh40k-10e@v10.6.0`).
+
 - **`setup.ps1` survives a rate limit at Maven Central.** The ASM download had one attempt, so a 429
   failed whole CI jobs. It now retries, then falls back to Google's mirror of Maven Central; the
   pinned SHA-256 still decides what is accepted.
