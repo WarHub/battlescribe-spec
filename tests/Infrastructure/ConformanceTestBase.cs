@@ -194,6 +194,14 @@ public abstract class ConformanceTestBase
         var runner = new RosterRunner(engine, new DataSourceResolver(), BaseEngineName, EngineName);
         var result = runner.Run(spec);
 
+        // Before the expectation: a spec that could not start proved nothing about this engine, so it is
+        // neither an expected failure nor a pass. A skip off CI, a failure under it (DataSourcePolicy).
+        if (result.MissingDataSource is { } missing)
+        {
+            Assert.SkipUnless(DataSourcePolicy.MissingDataFails, $"{LogPrefix}{DataSourcePolicy.SkipReason(specName, missing)}");
+            Assert.Fail($"{LogPrefix}{DataSourcePolicy.FailureReason(specName, missing)}");
+        }
+
         // What this engine was opted out of, printed on pass as well as fail — a green spec that
         // skipped steps proved less than a green spec that didn't, and the verdict alone won't say so.
         foreach (var skipped in result.SkippedSteps)

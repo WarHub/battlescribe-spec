@@ -20,9 +20,10 @@ namespace BattleScribeSpec.NrGameDataUiDriver;
 /// which injects JS directly into the store. The UI driver validates that NR Editor's
 /// actual rendered interface correctly implements BattleScribe data model mutations.
 ///
-/// Frozen mode: serves NR Editor static files locally (same gh-pages snapshot
-/// as <see cref="NewRecruitGameDataEngine"/>, no additional HAR required).
-/// Live mode: connects to a running NR Editor deployment.
+/// Frozen mode, the only one: serves NR Editor static files locally (same gh-pages snapshot
+/// as <see cref="NewRecruitGameDataEngine"/>, no additional HAR required). There was a live mode,
+/// pointed at the editor's web deployment (giloushaker.github.io/nr-editor); that deployment is gone —
+/// the editor ships only as a desktop app now — so it was removed with the live lanes that used it.
 /// </summary>
 public sealed class NrGameDataUiEngine : IGameDataEngine
 {
@@ -39,7 +40,7 @@ public sealed class NrGameDataUiEngine : IGameDataEngine
     // its own browser.
     private bool _ownsBrowser = true;
 
-    // Set only on the self-owned paths (InitializeAsync / InitializeFrozenAsync), never on the
+    // Set only on the self-owned path (InitializeFrozenAsync), never on the
     // pool path (CreateFrozenInContextAsync), so Dispose releases exactly what this engine itself
     // acquired — the pool instruments its own Chromium launch/context creation independently.
     private bool _browserAcquired;
@@ -58,19 +59,6 @@ public sealed class NrGameDataUiEngine : IGameDataEngine
     {
         BaseUrl = baseUrl.TrimEnd('/');
         Headless = headless;
-    }
-
-    /// <summary>
-    /// Create a live NR Editor engine pointed at the given URL.
-    /// </summary>
-    public static async Task<NrGameDataUiEngine> CreateAsync(
-        string baseUrl = "https://giloushaker.github.io/nr-editor",
-        bool headless = true,
-        float? slowMo = null)
-    {
-        var engine = new NrGameDataUiEngine(baseUrl, headless);
-        await engine.InitializeAsync(slowMo);
-        return engine;
     }
 
     /// <summary>
@@ -145,22 +133,6 @@ public sealed class NrGameDataUiEngine : IGameDataEngine
 
     /// <summary>Exposes the Playwright page for probe and diagnostics access.</summary>
     public IPage Page => _page ?? throw new InvalidOperationException("Engine not initialized.");
-
-    private async Task InitializeAsync(float? slowMo)
-    {
-        _playwright = await Playwright.CreateAsync();
-        _browser = await _playwright.Chromium.LaunchAsync(new BrowserTypeLaunchOptions
-        {
-            Headless = Headless,
-            SlowMo = slowMo,
-        });
-        ResourceMetrics.Acquired("browser");
-        _browserAcquired = true;
-        _page = await _browser.NewPageAsync();
-        _diagnostics = new NrGameDataUiDiagnostics(_page);
-        _ui = new NrGameDataUiDriver(_page);
-        await NrEditorStore.OpenEditorAsync(_page, BaseUrl);
-    }
 
     private async Task InitializeFrozenAsync(string staticDir, float? slowMo)
     {

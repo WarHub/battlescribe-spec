@@ -1,7 +1,7 @@
 name: Set up a CI job
 description: >-
   The provisioning every ci.yml job that builds the solution shares — the .NET SDK from global.json,
-  the WarHub bot token, the caches, a JDK, setup.ps1 and, optionally, the BS UI Java agent. Checkout
+  the WarHub bot token, the public caches, a JDK, setup.ps1 and, optionally, the BS UI Java agent. Checkout
   and Build stay in the job.
 
 # ONE COPY OF THE SETUP, BECAUSE FIVE COPIES DRIFTED. Every job that builds the solution used to carry
@@ -45,17 +45,18 @@ inputs:
     required: true
   setup-args:
     description: >-
-      Extra setup.ps1 switches: any of -SkipJavaAgent, -SkipWh40k, -Force, or empty. -SkipPlaywright is
-      not one of them — it follows `playwright`, so the browser cache and the install cannot disagree.
+      Extra setup.ps1 switches: any of -SkipJavaAgent, -SkipWh40k, -SkipNrEditor, -SkipDataSources,
+      -Force, or empty. -SkipPlaywright is not one of them — it follows `playwright`, so the browser cache
+      and the install cannot disagree. -SkipNrEditor leaves out the NR Editor snapshot, for a job that
+      runs no NR Editor lane; no ci.yml job passes it today. -SkipDataSources is for a job that runs none
+      of the specs naming a `setup.dataSource` (the real-world ones): under CI those specs fail, never
+      skip, without their data.
     required: true
   java:
     description: >-
       `plain` — Liberica 11, for the engine-jar patch tool every build of the BattleScribe engine runs
       (src/bs-engine-patch, #401). `jdk-fx` — Liberica 11 with JavaFX, which the BS UI Java agent
       compiles against and the desktop app runs on. `none` — no setup-java step.
-    required: true
-  nr-caches:
-    description: "`true` restores the frozen NR HAR and NR Editor snapshot caches (keyed on testdata.json)."
     required: true
   playwright:
     description: "`true` restores the browser cache and lets setup.ps1 install Chromium; `false` passes -SkipPlaywright."
@@ -72,13 +73,12 @@ runs:
       env:
         SETUP_ARGS: ${{ inputs.setup-args }}
         JAVA: ${{ inputs.java }}
-        NR_CACHES: ${{ inputs.nr-caches }}
         PLAYWRIGHT: ${{ inputs.playwright }}
         AGENT_JAR: ${{ inputs.agent-jar }}
       run: |
         fail() { echo "::error title=.github/actions/setup::$1"; exit 1; }
         case "$JAVA" in none|plain|jdk-fx) ;; *) fail "java must be none, plain or jdk-fx (got '$JAVA')" ;; esac
-        for pair in "nr-caches=$NR_CACHES" "playwright=$PLAYWRIGHT" "agent-jar=$AGENT_JAR"; do
+        for pair in "playwright=$PLAYWRIGHT" "agent-jar=$AGENT_JAR"; do
           case "${pair#*=}" in true|false) ;; *) fail "${pair%%=*} must be true or false (got '${pair#*=}')" ;; esac
         done
         if [ "$AGENT_JAR" = true ] && [ "$JAVA" != jdk-fx ]; then
@@ -87,11 +87,22 @@ runs:
         read -ra args <<< "$SETUP_ARGS"
         for a in "${args[@]}"; do
           case "$a" in
-            -SkipJavaAgent|-SkipWh40k|-Force) ;;
+            -SkipJavaAgent|-SkipWh40k|-SkipNrEditor|-SkipDataSources|-Force) ;;
             -SkipPlaywright) fail "pass playwright: false instead of -SkipPlaywright in setup-args" ;;
             *) fail "setup-args: '$a' is not a setup.ps1 switch this action passes on" ;;
           esac
         done
+
+    # Every job that uses this action builds against assets from private repositories, which only the
+    # bot app's token can download. A run that is not given the app's credentials (a pull request from
+    # a fork, which GitHub runs without this repository's secrets) stops here and says why, rather than
+    # at the token step's message about an empty input.
+    - name: Check the bot app's credentials
+      if: inputs.app-client-id == '' || inputs.app-private-key == ''
+      shell: bash
+      run: |
+        echo "::error title=.github/actions/setup::This run was not given the WarHub bot app's credentials, so it cannot download the private test assets the build needs. A pull request from a fork runs without this repository's secrets."
+        exit 1
 
     # THE BUILD'S STRICTNESS USED TO BE WHATEVER MICROSOFT SHIPPED THAT WEEK. `AnalysisLevel` is
     # `latest-recommended` and `TreatWarningsAsErrors` is true (Directory.Build.props), so the set of CA
@@ -112,49 +123,47 @@ runs:
     # .github/dependabot.yml), so a stricter analyzer set arrives as a reviewable diff instead of as a
     # red build on a commit that changed nothing.
     - name: Setup .NET
-      uses: actions/setup-dotnet@v6
+      uses: actions/setup-dotnet@v6.1.0
       with:
         global-json-file: global.json
 
+    # Read-only: setup.ps1 downloads release assets from newrecruit-har, battlescribe-archive and
+    # nr-editor-archive — the PRIVATE saved copy of the NR Editor's web deployment, which is gone — and
+    # fetches wh40k-10e — the PRIVATE copy of BSData/wh40k-10e the real-world specs read
+    # (`github:WarHub/wh40k-10e@v10.6.0`) — into .testdata/datasource-cache, so the token gets those
+    # four repositories' contents to read and nothing else the App may hold there. Only the step below
+    # receives it, as GH_TOKEN: no test step needs a credential, and `gh repo clone` hands it to git for
+    # that one command, never into a URL or a git config. What it downloads must stay out of anything
+    # this public repository publishes: no artifact, log or Actions cache here carries it.
     - name: Generate GitHub App token
       id: app-token
-      uses: actions/create-github-app-token@v3
+      uses: actions/create-github-app-token@v3.4.0
       with:
         client-id: ${{ inputs.app-client-id }}
         private-key: ${{ inputs.app-private-key }}
         owner: WarHub
-        repositories: newrecruit-har,battlescribe-archive
+        repositories: newrecruit-har,battlescribe-archive,nr-editor-archive,wh40k-10e
+        permission-contents: read
 
-    # The BattleScribe project IKVM-compiles lib/battlescribe/lib/*.jar at build time, so every job
-    # that builds the solution needs the app. Every key carries runner.os: the windows-pre-push job
-    # runs this action too, and an archive saved on one OS is not restored on another.
-    - name: Cache the BattleScribe app
-      uses: actions/cache@v6
-      with:
-        path: lib/battlescribe
-        key: bsapp-${{ runner.os }}-${{ hashFiles('testdata.json') }}
-    - name: Cache the frozen NR HAR
-      if: inputs.nr-caches == 'true'
-      uses: actions/cache@v6
-      with:
-        path: .testdata/newrecruit-har
-        key: nrhar-${{ runner.os }}-${{ hashFiles('testdata.json') }}
-    - name: Cache the frozen NR Editor snapshot
-      if: inputs.nr-caches == 'true'
-      uses: actions/cache@v6
-      with:
-        path: .testdata/nr-editor
-        key: nreditor-${{ runner.os }}-${{ hashFiles('testdata.json') }}
+    # PRIVATE ASSETS ARE DOWNLOADED PER RUN, NOT CACHED. The BattleScribe app (every job here builds
+    # it: the BattleScribe project IKVM-compiles lib/battlescribe/lib/*.jar), the NR HAR, the NR Editor
+    # snapshot and the data sources come from the private repositories above. Their access rules do not
+    # carry over to an Actions cache of this public repository, so setup.ps1 downloads them in every
+    # run, with the token. The two caches below hold public things only: Playwright's browsers, and the
+    # BS UI Java agent, built from this repository's source with ASM from Maven Central (it compiles
+    # against the app's Gson but does not carry it). Each key carries runner.os: the windows-pre-push
+    # job runs this action too, and an archive saved on one OS is not restored on another.
+    #
     # Where Playwright keeps its browsers, which differs per OS (setup.ps1 resolves the same paths).
     - name: Cache the Playwright browsers
       if: inputs.playwright == 'true'
-      uses: actions/cache@v6
+      uses: actions/cache@v6.1.0
       with:
         path: ${{ runner.os == 'Windows' && '~/AppData/Local/ms-playwright' || '~/.cache/ms-playwright' }}
         key: pw-${{ runner.os }}-${{ hashFiles('Directory.Packages.props') }}
     - name: Cache the BS UI Java agent
       if: inputs.agent-jar == 'true'
-      uses: actions/cache@v6
+      uses: actions/cache@v6.1.0
       with:
         path: src/bs-ui-java-agent/bs-ui-java-agent.jar
         key: bsjar-${{ runner.os }}-${{ hashFiles('src/bs-ui-java-agent/**', 'testdata.json') }}
@@ -165,13 +174,13 @@ runs:
     # compiles with --release 11; one order everywhere removes the question.
     - name: Setup Java (Liberica 11, for the engine-jar patch tool)
       if: inputs.java == 'plain'
-      uses: actions/setup-java@v6
+      uses: actions/setup-java@v6.3.0
       with:
         distribution: 'liberica'
         java-version: '11'
     - name: Setup Java (Liberica 11 with JavaFX, for the BS UI agent and app)
       if: inputs.java == 'jdk-fx'
-      uses: actions/setup-java@v6
+      uses: actions/setup-java@v6.3.0
       with:
         distribution: 'liberica'
         java-version: '11'

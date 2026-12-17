@@ -8,6 +8,15 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
 ### Added
 
+- **Specs can address New Recruit's live client alone, as `newrecruit-live`.** The live roster lane
+  (`nr-live-conformance`) reads that `engines:` key first and `newrecruit` after it, as the UI lanes do
+  with theirs, and hands it to `RosterRunner` as its concrete identity; no other lane reads it. The first
+  record is `roundtrip-load-schema-version-mismatch`: the live client (39.17) runs BattleScribe's old
+  format upgrades on a roster that declares `battleScribeVersion="1.15b"`, and the 2.01 one puts a new,
+  empty `<selections>` ahead of the file's own, so the roster loads with none. It is
+  `newrecruit-live: fail`, so BattleScribe and the frozen NR lanes still assert the full load and the
+  live lane reports a pass once the client changes.
+
 - **Proof that a guard can fail, kept instead of rewritten (#529).** The MTP migration proved each new
   guard by hand: 22 one-off mutation scripts, and three agents who restored with `git checkout --` and
   lost uncommitted work. Now the spec, GameData-spec, test-data-pin and SDK-pin lints keep broken samples
@@ -403,6 +412,66 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
   constraint value change from max=2 to max=5 is actually observable (no error at 3).
 
 ### Changed
+
+- **CI runs on read-only tokens and locked actions.** `ci.yml` had no top-level `permissions`, so a job
+  without a block of its own took the repository's default token; the default is now `contents: read`,
+  and `gate` and `ci-gate` state the one extra scope each uses. The snapshot workflow drops from
+  `contents: write` + `pull-requests: write` to read as well: everything it writes, it writes with the
+  WarHub bot token. Every checkout sets `persist-credentials: false`. Each action is named by its full
+  release tag (`actions/checkout@v7.0.1`), and `.github/workflows/actions.lock`, written by
+  [`gh actions-lock`](https://github.com/github/gh-actions-lock), records the commit each tag resolves
+  to — the same commits the `@v7`-style tags pointed at, so nothing CI runs has changed. Workflows
+  reference the setup action as `$/.github/actions/setup` (this repository at the workflow's own
+  commit) so the lockfile covers the actions it calls; after editing a `uses:` line, run
+  `gh actions-lock` and commit the result. The snapshot workflow also stops splicing the client version
+  newrecruit.eu reports into its shell and Python: it goes through `env`, as its other steps already
+  did. Dependabot waits five days before proposing a release (`cooldown`) and now watches the
+  `.deps/wham` submodule.
+
+- **Setup and the aggregate lanes stop failing on inputs that no longer exist.** The BSData organisation
+  was deleted on 2026-11-13, and `giloushaker/nr-editor` was replaced by a one-commit repository on
+  2026-11-17 (the editor now ships as a desktop app), taking the NR Editor snapshot's pinned commit with
+  it. `setup.ps1` no longer clones `BSData/wh40k-9e`: it keeps a copy already on disk, and the
+  real-world tests that read one skip with that reason when there is none. The NR Editor snapshot is
+  now a release asset of the private `WarHub/nr-editor-archive` — the gh-pages tree at `d756d17e`,
+  zipped, the copy the frozen lanes always replayed — and `testdata.json` pins it by tag and by the
+  asset's sha256 (`assetSha256`, checked before the asset is extracted); CI's setup token gains read
+  access to it, still `contents: read`. `-SkipNrEditor` leaves the snapshot out, for a run without the
+  NR Editor lanes or an account that cannot read the repository; the nightly snapshot workflow passes
+  it, and skips wh40k-9e. It had been failing in its setup step, as had `checks`, `thorough-ui-bs` and
+  `nr-conformance`, which now download the snapshot again. `DataSourceResolver.WarmCache` no longer throws: one uncloneable `dataSource`
+  (`github:BSData/wh40k-10e@v10.6.0`) ended `FrozenNrRoster` and `FrozenNrUiRoster` in under a second,
+  with none of their other specs run; now the lane runs, and a source that cannot be had fails only the
+  specs that name it, in their own setup. The SDK pin moves to 10.0.405, the release with the 10.0.16
+  runtime's security fixes.
+
+- **CI downloads its private assets in each run rather than caching them, and keeps the NR Editor
+  UI driver's dumps but its screenshots on the runner.** The setup action no longer caches the
+  BattleScribe app, the frozen NR HAR or the NR Editor snapshot (`bsapp-*`, `nrhar-*`, `nreditor-*`):
+  they come from private repositories, so `setup.ps1` downloads them with the setup token in every run,
+  as it already did the data sources. The `nr-caches` input goes with them; the Playwright and BS UI
+  agent caches, which hold public things only, stay. A run that is not given the bot app's credentials,
+  as a pull request from a fork is not, stops in setup with a message saying so, rather than at the
+  token step's complaint about an empty input. The NR Editor UI lanes' failure artifacts carry their
+  screenshots alone: the DOM snapshot, store dump and console log come from the private editor copy,
+  and anyone signed in to GitHub can download an artifact of this public repository.
+  `EngineLane.DiagnosticsUploadOnly` records that, and `CiWorkflowTests.EveryUiLane_UploadsTheDiagnosticsItWrites`
+  holds every job to it, refusing an upload path that takes more of the directory.
+
+- **The real-world specs read a private copy of wh40k-10e, and CI fetches it in setup.** The two
+  `real-world/` specs now name `github:WarHub/wh40k-10e@v10.6.0`, a private repository holding
+  `BSData/wh40k-10e` at that tag, tree for tree. `setup.ps1` fetches every `github:` source the specs
+  name into `.testdata/datasource-cache/` with the `gh` login (`gh repo clone`, which hands git the
+  credential for that one command; the checkout's `.git` is dropped), so no test step clones anything or
+  needs a credential; CI's setup token gains read access to `wh40k-10e` for it, and stays
+  `contents: read`. An account without access gets a `[SKIP]` from `setup.ps1`, and the test lanes skip
+  the specs that name the source with the same explanation (`SpecResult.MissingDataSource`,
+  `DataSourcePolicy`) — as the wh40k-9e tests skip without their data. Under CI (`CI=true`) both are
+  failures, never skips, whatever the spec expects of the engine: CI's token can read the source, so a
+  copy missing there is a broken setup. `-SkipDataSources` leaves the sources out, for `checks`, `smoke`
+  and the snapshot workflow, which run none of those specs. `DataSourceResolver` runs git with its
+  credential prompts off and names, when a clone fails, the source, the path a copy would go to, git's
+  reason and the two ways to get one.
 
 - **The test app runs on server GC, which takes about a fifth off `pre-push` on an 8-thread laptop
   (#534).** The `BsRoster` lane — `pre-push`'s critical path — is its two real-world specs, and they
@@ -946,6 +1015,14 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
 ### Fixed
 
+- **The live NR roster driver finds its roster in New Recruit's current client.** Before driving a roster,
+  the driver checks that New Recruit's own route lookup (`lists.findListByKey`) resolves the row it
+  wrote, and it asked with the `[id, bsid]` pair of the system — the one shape the client the frozen HAR
+  pins accepts. The current client takes the selected system itself and matches it through
+  `systemsStore.isRowOfGame`, so every roster a live spec loaded or reloaded was refused as "not
+  reachable by NR's own route lookup", with the row present and its system selected. The check now asks
+  both shapes, which is the client's own predicate on either.
+
 - **A superseded CI run no longer leaves a red `ci-gate` on the PR** — `ci-gate` ran under `if: always()`,
   so it also ran inside a run that `cancel-in-progress` had stopped for a newer one, read every job it
   needs as `cancelled`, and failed: a red required check on the head commit beside the newer run's green
@@ -1282,6 +1359,15 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
 ### Removed
 
+- **The live NR Editor lanes.** `nr-editor-live` and `nr-editor-ui-live` (lanes `LiveNrGameData` and
+  `LiveNrGameDataUi`) drove the NR Editor's web deployment, `giloushaker.github.io/nr-editor`, which is
+  gone: the editor ships only as a desktop app now, and since the deployment went both lanes failed in
+  `nr-conformance` on every run, unable to mount the app. Their profiles, lanes, test classes and
+  fixtures are removed, with their `nr-conformance` steps, the `NR_EDITOR_URL` switch, the live mode of
+  `NewRecruitGameDataEngine` and `NrGameDataUiEngine`, and the probe's fallback to the live editor: the
+  probe serves the saved copy and points to `./setup.ps1` when it is missing. The frozen NR Editor lanes
+  keep running the same specs against that copy, in `smoke`, `windows-pre-push` and
+  `thorough-conformance`. Driving the desktop app is separate work.
 - **The test project's own way of loading the IKVM assemblies (#523)** — its `CopyIkvmAssemblies`
   target and `IkvmAssemblyResolver`, a second record of the six assemblies the IKVM runtime loads
   reflectively and a load hook needed only because the copy left them out of `deps.json`.

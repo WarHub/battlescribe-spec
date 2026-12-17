@@ -299,8 +299,8 @@ public sealed class ConcurrencyConfigurationDriftTests
     /// The real rule is a biconditional, and it is what this asserts now: a fixture opens live
     /// third-party sessions <b>if and only if</b> it draws them from the budget. "Opens live sessions"
     /// is detected the same way the CLI detects it — the fixture reads an endpoint URL variable
-    /// (<c>NR_ENGINE_URL</c>, <c>NR_EDITOR_URL</c>), which is exactly what turns a frozen fixture into a
-    /// live one.
+    /// (<c>NR_ENGINE_URL</c>; <c>NR_EDITOR_URL</c> went with the retired live NR Editor lanes), which is
+    /// exactly what turns a frozen fixture into a live one.
     /// </para>
     /// <para>
     /// <b>Falsifiable in both directions</b> (both verified by mutation):
@@ -340,7 +340,7 @@ public sealed class ConcurrencyConfigurationDriftTests
         // An endpoint URL variable is what makes a fixture live — the same fact the CLI derives its
         // LoadTarget from (EngineEndpoint.FromUrlVariable). A fixture that reads one opens sessions on
         // somebody else's server; a fixture that does not, cannot.
-        string[] endpointVariables = ["NR_ENGINE_URL", "NR_EDITOR_URL"];
+        string[] endpointVariables = ["NR_ENGINE_URL"];
 
         var offenders = new List<string>();
 

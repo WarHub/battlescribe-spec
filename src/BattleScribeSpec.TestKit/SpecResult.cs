@@ -21,6 +21,15 @@ public sealed record SpecResult(
     public string? HarnessError { get; init; }
 
     /// <summary>
+    /// Set when the spec could not start because its <c>setup.dataSource</c> is not on this machine and
+    /// could not be fetched (<see cref="DataSourceUnavailableException"/>): the message saying which source,
+    /// where a copy would go and how to get one. The result still fails — <see cref="Failures"/> carries the
+    /// same message — so a caller that does not ask reports a failure, never a pass. The test lanes ask, and
+    /// apply <see cref="DataSourcePolicy"/>: a skip on a contributor's machine, a failure under CI.
+    /// </summary>
+    public string? MissingDataSource { get; init; }
+
+    /// <summary>
     /// One entry per step the spec explicitly opted this engine out of (step-level
     /// <c>skipEngines</c>). A pass with a non-empty list verified strictly less than a pass with an
     /// empty one, and nothing else in the result distinguishes them — so the harness reports the

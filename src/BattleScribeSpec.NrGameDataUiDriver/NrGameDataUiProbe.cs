@@ -18,38 +18,14 @@ public sealed class NrGameDataUiProbe : IAsyncDisposable
 {
     private NrGameDataUiEngine? _engine;
 
-    /// <summary>The Playwright page (requires <see cref="LaunchAsync"/> to be called first).</summary>
+    /// <summary>The Playwright page (requires <see cref="LaunchFrozenAsync"/> to be called first).</summary>
     public IPage Page => _engine?.Page
         ?? throw new InvalidOperationException("Probe not started.");
 
     /// <summary>
-    /// Launches the NR Editor in a visible browser with game data loaded from the spec.
-    /// The catalogue is loaded and opened but no mutations are applied.
-    /// </summary>
-    public async Task LaunchAsync(
-        ProtocolGameSystem gameSystem,
-        IReadOnlyList<ProtocolCatalogue> catalogues,
-        string baseUrl = "https://giloushaker.github.io/nr-editor",
-        TextWriter? log = null)
-    {
-        log ??= TextWriter.Null;
-
-        log.WriteLine("Launching NR Editor GameData UI probe (visible browser)...");
-        _engine = await NrGameDataUiEngine.CreateAsync(baseUrl, headless: false, slowMo: 100);
-
-        log.WriteLine("Loading game data via NR Editor UI...");
-        var errors = _engine.Setup(gameSystem, [.. catalogues]);
-        if (errors.Count > 0)
-        {
-            foreach (var err in errors)
-            { log.WriteLine($"  Setup warning: {err}"); }
-        }
-
-        log.WriteLine("Ready! Browser is open. Use EvalAsync() to run JS or interact manually.");
-    }
-
-    /// <summary>
-    /// Launches in frozen (static file serving) mode for offline probing.
+    /// Launches the frozen NR Editor (static file serving) in a visible browser with game data loaded
+    /// from the spec. The catalogue is loaded and opened but no mutations are applied. There is no live
+    /// mode: the editor's web deployment is gone (see <see cref="NrGameDataUiEngine"/>).
     /// </summary>
     public async Task LaunchFrozenAsync(
         string staticDir,

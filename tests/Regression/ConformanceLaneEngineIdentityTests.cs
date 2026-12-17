@@ -60,6 +60,44 @@ public sealed class ConformanceLaneEngineIdentityTests
         }
     }
 
+    /// <summary>
+    /// <b>The live NR lane reads <c>newrecruit-live</c> first and <c>newrecruit</c> after it; the frozen
+    /// lanes never read <c>newrecruit-live</c>.</b> A difference only New Recruit's live client shows is
+    /// recorded under that key, so the live lane expects it — and reports an unexpected pass once the
+    /// client changes — while the frozen lanes go on asserting the correct result.
+    /// </summary>
+    [Theory]
+    [InlineData("", "pass", "pass")]
+    [InlineData("engines: {newrecruit-live: fail}", "fail", "pass")]
+    [InlineData("engines: {newrecruit-live: skip}", "skip", "pass")]
+    [InlineData("engines: {newrecruit: fail}", "fail", "fail")]
+    [InlineData("engines: {newrecruit: skip}", "skip", "skip")]
+    [InlineData("engines: {newrecruit: fail, newrecruit-live: pass}", "pass", "fail")]
+    [InlineData("engines: {newrecruit-ui: fail, battlescribe: fail}", "pass", "pass")]
+    public void LiveNrLane_ReadsItsOwnKeyFirst_AndTheFrozenLanesDoNot(string engines, string live, string frozen)
+    {
+        var spec = SpecLoader.LoadFromYaml($$"""
+            id: live-identity
+            category: regression
+            description: Which engines key each NR lane reads
+            {{engines}}
+            setup:
+              gameSystem:
+                forceEntries:
+                  - id: fe-1
+                    name: Patrol
+            steps:
+              - action: addForce
+                forceEntryId: fe-1
+            """);
+
+        Assert.Equal(live, LiveNrRosterConformanceTests.ExpectationFor(spec));
+
+        // What FrozenNrRosterConformanceTests reads (and FrozenNrUiRosterConformanceTests, after its own
+        // newrecruit-ui key): the base name only.
+        Assert.Equal(frozen, spec.GetExpectation("newrecruit"));
+    }
+
     private static string WriteSpec()
     {
         var path = Path.Combine(Path.GetTempPath(), $"lane-identity-{Guid.NewGuid():N}.yaml");

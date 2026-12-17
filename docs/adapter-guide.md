@@ -319,8 +319,12 @@ than Internal (it's what lets Jaeger/Tempo draw the `bs-spec → adapter` edge a
 
 ## DataSource Specs
 
-Some specs use `dataSource` in their setup (e.g., `github:BSData/wh40k-10e@v10.6.0`) instead
+Some specs use `dataSource` in their setup (e.g., `github:WarHub/wh40k-10e@v10.6.0`) instead
 of inline game system/catalogue XML. These specs load real-world BattleScribe data files.
+`WarHub/wh40k-10e` is a private copy of `BSData/wh40k-10e` at that tag (the BSData organisation was
+deleted on 2026-11-13): without read access to it those specs cannot run. `./setup.ps1` fetches every
+such source into `.testdata/datasource-cache/` with your `gh` login; without access the test lanes skip
+the specs that name it, saying why, and `bs-spec run` fails them with the same message.
 Actions in dataSource specs use the same **ID-based** parameters (`forceEntryId`, `entryId`,
 `catalogueId`, etc.) as inline specs — the IDs come from the BattleScribe XML data files.
 

@@ -123,8 +123,9 @@ instead of reading `.forces.array[].selections[]` properties.
 
 ### Real-world DataSource specs (e.g., wh40k-10e)
 
-1. `DataSourceResolver` resolves `github:BSData/wh40k-10e@v10.14.0` → git clone
-   to `~/.battlescribe-spec/datasource-cache/`
+1. `DataSourceResolver` resolves `github:WarHub/wh40k-10e@v10.6.0` (a private copy of
+   `BSData/wh40k-10e`) to the copy `./setup.ps1` fetched into `.testdata/datasource-cache/`, and
+   clones it there itself when there is none
 2. All `.gst`/`.cat` files are read as raw XML strings
 3. Loaded via the same `loadSystemFromFs` call
 4. All playable books are loaded; name-based entry selection is used (since there

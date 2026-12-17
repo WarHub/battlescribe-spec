@@ -6,11 +6,13 @@
     Initializes git submodules (wham — build dependency at .deps/wham).
 
     Downloads external test data into .testdata/ and other configured locations:
-    - wh40k-9e (BSData) — real-world test data for integration tests (git clone)
     - Artifacts pinned in testdata.json (e.g., newrecruit-har — frozen HAR snapshot,
-      battlescribe-app — extracted to lib/battlescribe)
+      nr-editor — the saved NR Editor deployment, battlescribe-app — extracted to lib/battlescribe)
 
-    testdata.json entries with "type": "archive" (e.g. nr-editor) are checked out at the
+    A release entry may pin the asset it downloads ("assetSha256": asset name to sha256), and the
+    asset must match before it is extracted; "sha256" pins files as they are on disk afterwards.
+
+    testdata.json entries with "type": "archive" (none today) are checked out at the
     EXACT pinned commit, not at the tip of "ref" — that field only names the branch used to
     recover the commit if the host refuses fetch-by-SHA. If the pinned commit cannot be
     obtained, setup fails and tells you to re-pin; it never falls back to the branch tip.
@@ -36,8 +38,27 @@
     Set automatically when running in CI (CI=true env var).
 
 .PARAMETER SkipWh40k
-    Skip cloning the wh40k-9e real-world test data. Safe for the fast CI lane and any
-    workflow that does not run the real-world integration tests.
+    Do not look for the wh40k-9e real-world test data at all. There is nothing left to clone: it
+    came from BSData/wh40k-9e, and the BSData organisation was deleted on 2026-11-13. Without the
+    switch a copy already in .testdata/wh40k-9e is kept and reported; otherwise the tests that read
+    it skip with a reason (WH40K_DATA_DIR points them at a directory you provide).
+
+.PARAMETER SkipNrEditor
+    Do not provide the frozen NR Editor snapshot (testdata.json's "nr-editor" entry), for a run
+    that drives no NR Editor lane. The snapshot is a saved copy of the editor's web deployment, which
+    is gone along with the commit it was built from (giloushaker/nr-editor was replaced on 2026-11-17;
+    the editor ships only as a desktop app now). It is a release asset of the PRIVATE
+    WarHub/nr-editor-archive, so only an account that can read that repository can download it: any
+    other passes this switch, and the NR Editor lanes then report that the snapshot is missing.
+
+.PARAMETER SkipDataSources
+    Do not fetch the data sources the roster specs name (`setup.dataSource: "github:Org/Repo@Ref"`), for
+    a run that drives none of those specs. Without the switch each one is fetched into the cache the
+    tests read (.testdata/datasource-cache/github/Org/Repo/Ref, or BSSPEC_DATASOURCE_CACHE_DIR) with
+    your gh login, so no test step clones anything or needs a credential. The real-world specs read
+    WarHub/wh40k-10e, a private copy of BSData/wh40k-10e (the BSData organisation was deleted on
+    2026-11-13): an account that cannot read it gets a [SKIP] here, and those specs skip with the same
+    explanation. Under CI (CI=true) a source that cannot be fetched fails setup instead.
 
 .PARAMETER LinkFrom
     Take what this script downloads — the test data, the BattleScribe app, ASM and the Liberica
@@ -70,6 +91,8 @@ param(
     [switch]$SkipPlaywright,
     [switch]$SkipJavaAgent,
     [switch]$SkipWh40k,
+    [switch]$SkipNrEditor,
+    [switch]$SkipDataSources,
     [string]$LinkFrom
 )
 
@@ -277,6 +300,59 @@ function Install-FromLinkSource {
     Write-Host "  [OK] Linked from $source" -ForegroundColor Green
 }
 
+# Fetch $Org/$Repo at $Ref into $Destination with the gh login, and return $null, or why it could not
+# as one line. Into a sibling first, so a failed fetch leaves whatever $Destination held as it was.
+#
+# `gh repo clone` hands git the credential for this one command (a credential helper on its command
+# line), so it never appears in a URL, a git config or the log; the checkout's .git is dropped anyway,
+# which takes the remote with it. Prompts are off: an account without access must fail here with a
+# reason, not wait at a credential prompt nobody in CI can answer. core.autocrlf is off so the files
+# are the tag's bytes on every OS.
+function Save-DataSource {
+    param(
+        [Parameter(Mandatory)][string]$Org,
+        [Parameter(Mandatory)][string]$Repo,
+        [Parameter(Mandatory)][string]$Ref,
+        [Parameter(Mandatory)][string]$Destination
+    )
+
+    $partial = "$Destination.partial"
+    if (Test-Path $partial) { Remove-Item $partial -Recurse -Force }
+    New-Item -ItemType Directory -Path (Split-Path $partial -Parent) -Force | Out-Null
+
+    $prompts = @{ GIT_TERMINAL_PROMPT = $env:GIT_TERMINAL_PROMPT; GCM_INTERACTIVE = $env:GCM_INTERACTIVE }
+    $env:GIT_TERMINAL_PROMPT = '0'
+    $env:GCM_INTERACTIVE = 'never'
+    try {
+        $log = (gh repo clone "$Org/$Repo" $partial -- --depth 1 --branch $Ref --quiet --config core.autocrlf=false 2>&1) -join "`n"
+        $failed = $LASTEXITCODE -ne 0
+    } catch {
+        $log = "$_"
+        $failed = $true
+    } finally {
+        foreach ($name in $prompts.Keys) {
+            if ($null -eq $prompts[$name]) { Remove-Item "env:$name" -ErrorAction SilentlyContinue }
+            else { Set-Item "env:$name" $prompts[$name] }
+        }
+    }
+
+    if ($failed) {
+        if (Test-Path $partial) { Remove-Item $partial -Recurse -Force }
+        $lines = @($log -split "`r?`n" | ForEach-Object { $_.Trim() } | Where-Object { $_ })
+        $reason = @($lines | Where-Object { $_ -match '^(fatal|error|GraphQL|HTTP|remote):' }) + $lines | Select-Object -First 1
+        return $(if ($reason) { $reason } else { 'gh repo clone failed' })
+    }
+
+    $commit = "$(git -C $partial rev-parse HEAD)".Trim()
+    Remove-Item (Join-Path $partial '.git') -Recurse -Force
+    # Written last, as for the testdata.json fixtures: the marker says the pinned ref is on disk.
+    $Ref | Out-File -FilePath (Join-Path $partial '.tag') -NoNewline -Encoding utf8
+    if (Test-Path $Destination) { Remove-Item $Destination -Recurse -Force }
+    Move-Item $partial $Destination
+    Write-Host "  [OK] Fetched to $Destination ($($commit.Substring(0, [Math]::Min(12, $commit.Length))))" -ForegroundColor Green
+    return $null
+}
+
 Write-Host "Setting up battlescribe-spec dependencies..." -ForegroundColor Cyan
 Write-Host "  Repo root: $repoRoot"
 Write-Host ""
@@ -293,25 +369,89 @@ Write-Host "[OK] Git submodules initialized" -ForegroundColor Green
 $configPath = Join-Path $repoRoot 'testdata.json'
 $testdataDir = Join-Path $repoRoot '.testdata'
 
-# wh40k-9e — real-world test data (git clone)
+# wh40k-9e — real-world test data, no longer downloadable.
+#
+# It was a shallow clone of BSData/wh40k-9e at v9.8.0. The BSData organisation was deleted on
+# 2026-11-13, so that clone can never succeed again, and it failed every setup that did not pass
+# -SkipWh40k (the nightly snapshot workflow among them). The tests that read the data
+# (RealWorldDataTests, RealWorldBattleScribeTests, ComplexRealWorldRosterTests) skip with a reason
+# when it is absent, and WH40K_DATA_DIR still points them at a directory you provide. A copy already
+# here is kept as it is, under -Force too: nothing could download it again.
 $wh40kTag = 'v9.8.0'
 $wh40kDir = Join-Path $testdataDir 'wh40k-9e'
-$wh40kTagMarker = Join-Path $wh40kDir '.tag'
 $wh40kMismatch = { param($dir) Get-PinMismatch $wh40kTag $null $dir }
 
 if ($SkipWh40k) {
-    Write-Host "[SKIP] wh40k-9e clone (-SkipWh40k)" -ForegroundColor DarkGray
-} elseif (-not $Force -and -not (& $wh40kMismatch $wh40kDir)) {
-    Write-Host "[OK] wh40k-9e already cloned ($wh40kTag)" -ForegroundColor Green
-} elseif ($LinkFrom) {
+    Write-Host "[SKIP] wh40k-9e (-SkipWh40k)" -ForegroundColor DarkGray
+} elseif (-not (& $wh40kMismatch $wh40kDir)) {
+    Write-Host "[OK] wh40k-9e present ($wh40kTag)" -ForegroundColor Green
+} elseif ($LinkFrom -and (Test-Path (Join-Path $LinkFrom '.testdata/wh40k-9e'))) {
     Install-FromLinkSource 'wh40k-9e' $wh40kDir $wh40kMismatch -SkipWith '-SkipWh40k'
 } else {
-    if (Test-Path $wh40kDir) { Remove-Item $wh40kDir -Recurse -Force }
-    Write-Host "Cloning wh40k-9e (shallow, tag $wh40kTag)..." -ForegroundColor Yellow
-    git clone --depth 1 --branch $wh40kTag https://github.com/BSData/wh40k-9e.git $wh40kDir
-    if ($LASTEXITCODE -ne 0) { throw "Failed to clone wh40k-9e" }
-    $wh40kTag | Out-File -FilePath $wh40kTagMarker -NoNewline -Encoding utf8
-    Write-Host "[OK] wh40k-9e cloned to $wh40kDir" -ForegroundColor Green
+    Write-Host "[SKIP] wh40k-9e: BSData/wh40k-9e can no longer be cloned (the BSData organisation was deleted on 2026-11-13)." -ForegroundColor DarkGray
+    Write-Host "       The real-world tests that read it skip; WH40K_DATA_DIR points them at a directory you provide." -ForegroundColor DarkGray
+}
+
+# Spec data sources — the `github:Org/Repo@Ref` repositories roster specs name as setup.dataSource.
+#
+# Fetched here, into the cache DataSourceResolver reads, so that no test step clones anything or holds a
+# credential: in CI only this step has the token. The real-world specs read WarHub/wh40k-10e, a PRIVATE
+# copy of BSData/wh40k-10e at the same tag (the BSData organisation was deleted on 2026-11-13). Without
+# read access to a source, a contributor gets a [SKIP] here, and the specs that name it skip saying why
+# (DataSourcePolicy) — as the wh40k-9e tests do without their data. Under CI both are failures: its
+# token can read every source the specs name, so a copy missing there is a broken setup, never a skip.
+# A copy put at the destination by hand (no .tag marker) is used as it is when it cannot be fetched.
+$dataSourceCache = if ($env:BSSPEC_DATASOURCE_CACHE_DIR) { $env:BSSPEC_DATASOURCE_CACHE_DIR } else { Join-Path $testdataDir 'datasource-cache' }
+$dataSources = @(Get-ChildItem (Join-Path $repoRoot 'specs') -Recurse -File -Filter '*.yaml' |
+    Select-String -Pattern '^\s*dataSource:\s*["'']?github:([\w.-]+)/([\w.-]+)@([^"''\s#]+)["'']?\s*(#.*)?$' |
+    ForEach-Object { [pscustomobject]@{ Org = $_.Matches[0].Groups[1].Value; Repo = $_.Matches[0].Groups[2].Value; Ref = $_.Matches[0].Groups[3].Value } } |
+    Sort-Object Org, Repo, Ref -Unique)
+
+if ($SkipDataSources) {
+    Write-Host "[SKIP] spec data sources (-SkipDataSources)" -ForegroundColor DarkGray
+} else {
+    foreach ($ds in $dataSources) {
+        $dsName = "github:$($ds.Org)/$($ds.Repo)@$($ds.Ref)"
+        $dsRef = $ds.Ref
+        $dsDest = Join-Path $dataSourceCache 'github' $ds.Org $ds.Repo $ds.Ref
+        $dsMismatch = { param($dir) Get-PinMismatch $dsRef $null $dir }
+        Write-Host "[$dsName] data source" -ForegroundColor Cyan
+
+        if (-not $Force -and -not (& $dsMismatch $dsDest)) {
+            Write-Host "  [OK] Already fetched ($dsRef)" -ForegroundColor Green
+            continue
+        }
+
+        $why = if ($LinkFrom) {
+            # Like every other -LinkFrom item: linked when the other checkout has it, never downloaded.
+            $dsLinkSource = Join-Path $LinkFrom ([IO.Path]::GetRelativePath($repoRoot, $dsDest))
+            if (-not $env:BSSPEC_DATASOURCE_CACHE_DIR -and (Test-Path $dsLinkSource)) {
+                Install-FromLinkSource $dsName $dsDest $dsMismatch -SkipWith '-SkipDataSources'
+                $null
+            } else {
+                "-LinkFrom never downloads, and $LinkFrom has no copy to link"
+            }
+        } else {
+            Save-DataSource -Org $ds.Org -Repo $ds.Repo -Ref $ds.Ref -Destination $dsDest
+        }
+        if (-not $why) { continue }
+
+        if ($env:CI -eq 'true') {
+            throw "[$dsName] could not be fetched: $why. Under CI (CI=true) every data source the specs name " +
+                "must be fetched here — the specs that name it would otherwise fail. Give the setup action's " +
+                "token read access to $($ds.Org)/$($ds.Repo) (its ``repositories`` in .github/actions/setup/action.yml), " +
+                "or pass -SkipDataSources in a job that runs none of those specs."
+        }
+        $handPlaced = (Test-Path $dsDest) -and @(Get-ChildItem $dsDest -Force | Where-Object Name -ne '.git').Count -gt 0
+        if ($handPlaced) {
+            Write-Host "  [OK] Could not fetch it ($why); the copy already at $dsDest is used as it is." -ForegroundColor Yellow
+            continue
+        }
+        Write-Host "[SKIP] $dsName could not be fetched: $why" -ForegroundColor DarkGray
+        Write-Host "       If $($ds.Org)/$($ds.Repo) is private, only an account with read access to it can fetch it:" -ForegroundColor DarkGray
+        Write-Host "       log gh in with one (gh auth login) and run ./setup.ps1 again. Until then the specs that" -ForegroundColor DarkGray
+        Write-Host "       read it skip, saying so; a copy of its tree at $dsDest is used as it is." -ForegroundColor DarkGray
+    }
 }
 
 if (Test-Path $configPath) {
@@ -321,6 +461,10 @@ if (Test-Path $configPath) {
     $config = Get-Content $configPath -Raw | ConvertFrom-Json
 
     foreach ($key in $config.PSObject.Properties.Name) {
+        if ($SkipNrEditor -and $key -eq 'nr-editor') {
+            Write-Host "[SKIP] nr-editor (-SkipNrEditor)" -ForegroundColor DarkGray
+            continue
+        }
         $entry = $config.$key
         $repo = $entry.repo
         $destDir = if ($entry.PSObject.Properties['path']) {
@@ -338,6 +482,7 @@ if (Test-Path $configPath) {
                 Write-Host "[$key] release: $repo @ $tag" -ForegroundColor Cyan
 
                 $contentPins = if ($entry.PSObject.Properties['sha256']) { $entry.sha256 } else { $null }
+                $assetPins = if ($entry.PSObject.Properties['assetSha256']) { $entry.assetSha256 } else { $null }
                 $pinMismatch = { param($dir) Get-PinMismatch $tag $contentPins $dir }
 
                 $tagMarker = Join-Path $destDir '.tag'
@@ -363,7 +508,23 @@ if (Test-Path $configPath) {
                 $dlArgs = @('release', 'download', $tag, '-R', $repo, '-D', $destDir)
                 if ($pattern) { $dlArgs += @('--pattern', $pattern) }
                 gh @dlArgs
-                if ($LASTEXITCODE -ne 0) { throw "Failed to download release $tag from $repo" }
+                if ($LASTEXITCODE -ne 0) {
+                    $hint = if ($key -eq 'nr-editor') { ', or pass -SkipNrEditor for a run without the NR Editor lanes' } else { '' }
+                    throw "Failed to download release $tag from $repo. If $repo is private, only an account that " +
+                        "can read it can download it: log gh in with one (gh auth login)$hint."
+                }
+
+                # The asset as downloaded, before anything is extracted from it: once it is unpacked and
+                # deleted, only the files a "sha256" pin names are left to check.
+                if ($assetPins) {
+                    $mismatch = Get-ContentPinMismatch $assetPins $destDir
+                    if ($mismatch) {
+                        throw "[$key] release $tag of $repo does not match its asset pin: $mismatch. " +
+                            "Refusing to extract it: either the asset was replaced under the same tag, or " +
+                            "the download is damaged. Fix the pin in testdata.json (both 'tag' and " +
+                            "'assetSha256') rather than the fixture."
+                    }
+                }
 
                 # Extract ZIP archives and remove the archive file
                 $zipFiles = Get-ChildItem -Path $destDir -Filter '*.zip'

@@ -9,12 +9,23 @@ public sealed class DataSourceResolver
     private static readonly Regex ShaRegex = new("^[0-9a-fA-F]{40}$", RegexOptions.Compiled);
     private static readonly object GitLock = new();
     private readonly string _cacheDir;
+    private readonly string _remoteBase;
 
     public DataSourceResolver(string? cacheDir = null)
+        : this(cacheDir, "https://github.com/")
+    {
+    }
+
+    /// <summary>
+    /// <paramref name="remoteBase"/> is what a <c>github:</c> source's <c>Org/Repo.git</c> is cloned from.
+    /// GitHub, except in the tests that need a clone to fail without reaching it.
+    /// </summary>
+    internal DataSourceResolver(string? cacheDir, string remoteBase)
     {
         _cacheDir = cacheDir
             ?? Environment.GetEnvironmentVariable("BSSPEC_DATASOURCE_CACHE_DIR")
             ?? FindDefaultCacheDir();
+        _remoteBase = remoteBase;
     }
 
     /// <summary>
@@ -44,6 +55,14 @@ public sealed class DataSourceResolver
     /// before parallel execution so that git clones happen sequentially
     /// and parallel threads only hit cache hits.
     /// </summary>
+    /// <remarks>
+    /// A source that cannot be resolved here is left to the specs that name it: each one resolves it
+    /// again in its own setup and fails there, by name, with the same error. This pass is a warm-up,
+    /// not a gate. It used to throw, and every aggregate lane calls it before its first spec, so one
+    /// unreachable repository (BSData/wh40k-10e, gone with the BSData organisation on 2026-11-13) ended
+    /// the whole lane in under a second: FrozenNrRoster and FrozenNrUiRoster reported one failed test
+    /// and ran none of their ~400 other specs.
+    /// </remarks>
     public void WarmCache(IEnumerable<SpecFile> specs)
     {
         var seen = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
@@ -51,7 +70,15 @@ public sealed class DataSourceResolver
         {
             if (spec.Setup.DataSource is { Length: > 0 } uri && seen.Add(uri))
             {
-                Resolve(uri);
+                try
+                {
+                    Resolve(uri);
+                }
+                catch (Exception ex) when (ex is InvalidOperationException or IOException or UnauthorizedAccessException
+                    or NotSupportedException or FormatException)
+                {
+                    // Reported by every spec that names this source, from its own setup.
+                }
             }
         }
     }
@@ -128,22 +155,63 @@ public sealed class DataSourceResolver
                 Directory.CreateDirectory(parent);
             }
 
-            var repoUrl = $"https://github.com/{uri.Org}/{uri.Repo}.git";
-            if (uri.Ref is not null && ShaRegex.IsMatch(uri.Ref))
+            var repoUrl = $"{_remoteBase}{uri.Org}/{uri.Repo}.git";
+            try
             {
-                RunGit(["clone", repoUrl, cachePath]);
-                RunGit(["-C", cachePath, "checkout", uri.Ref]);
+                if (uri.Ref is not null && ShaRegex.IsMatch(uri.Ref))
+                {
+                    RunGit(["clone", repoUrl, cachePath]);
+                    RunGit(["-C", cachePath, "checkout", uri.Ref]);
+                }
+                else if (!string.IsNullOrWhiteSpace(uri.Ref))
+                {
+                    RunGit(["clone", "--depth", "1", "--branch", uri.Ref, repoUrl, cachePath]);
+                }
+                else
+                {
+                    RunGit(["clone", "--depth", "1", repoUrl, cachePath]);
+                }
             }
-            else if (!string.IsNullOrWhiteSpace(uri.Ref))
+            catch (InvalidOperationException ex)
             {
-                RunGit(["clone", "--depth", "1", "--branch", uri.Ref, repoUrl, cachePath]);
-            }
-            else
-            {
-                RunGit(["clone", "--depth", "1", repoUrl, cachePath]);
+                // A half-made clone would read as a populated cache on the next resolve.
+                TryDelete(cachePath);
+                throw new DataSourceUnavailableException(Unavailable(uri, cachePath, repoUrl, ex.Message), ex);
             }
 
             return cachePath;
+        }
+    }
+
+    /// <summary>
+    /// What a person who cannot run the spec needs to know: which source, where a copy would go, why the
+    /// clone failed, and the two ways to have it. Most likely the repository is private — the real-world
+    /// specs read one — and this account cannot read it; the git error says which.
+    /// </summary>
+    private static string Unavailable(DataSourceUri uri, string cachePath, string repoUrl, string gitError)
+    {
+        var reason = gitError
+            .Split('\n', StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries)
+            .FirstOrDefault(static l => l.StartsWith("fatal:", StringComparison.Ordinal) || l.StartsWith("remote:", StringComparison.Ordinal))
+            ?? gitError.Trim();
+        return $"Data source '{uri.Raw}' is not on this machine: '{cachePath}' holds no copy, and cloning {repoUrl} failed ({reason}). "
+            + $"If {uri.Org}/{uri.Repo} is private, only an account with read access to it can fetch it: ./setup.ps1 fetches every "
+            + "github: data source the specs name into this cache, with your gh login. Without access, put a copy of that tree at "
+            + "that path (BSSPEC_DATASOURCE_CACHE_DIR moves the cache).";
+    }
+
+    private static void TryDelete(string path)
+    {
+        try
+        {
+            if (Directory.Exists(path))
+            {
+                Directory.Delete(path, recursive: true);
+            }
+        }
+        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
+        {
+            // Left for the next resolve, which deletes a directory it does not count as populated.
         }
     }
 
@@ -177,6 +245,12 @@ public sealed class DataSourceResolver
             UseShellExecute = false,
             CreateNoWindow = true
         };
+
+        // Never wait on a person. A clone of a repository this account cannot read asks for credentials:
+        // git on a terminal, Git Credential Manager in a window. Neither has anyone to answer it in a test
+        // run, which would hang until the step's timeout instead of failing with the reason.
+        startInfo.Environment["GIT_TERMINAL_PROMPT"] = "0";
+        startInfo.Environment["GCM_INTERACTIVE"] = "never";
 
         foreach (var argument in arguments)
         {

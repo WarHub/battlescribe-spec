@@ -47,23 +47,15 @@ public sealed class NewRecruitGameDataEngine : IGameDataEngine
     }
 
     /// <summary>
-    /// Create a live NR Editor engine pointed at the given URL.
-    /// </summary>
-    public static async Task<NewRecruitGameDataEngine> CreateAsync(
-        string baseUrl,
-        bool headless = true,
-        float? slowMo = null)
-    {
-        var engine = new NewRecruitGameDataEngine(baseUrl, headless);
-        await engine.InitializeAsync(slowMo);
-        return engine;
-    }
-
-    /// <summary>
     /// Create a frozen NR Editor engine that serves static files from a local directory.
     /// The directory must contain the gh-pages deployment of the NR Editor
     /// (index.html, _nuxt/, assets/, etc.).
     /// </summary>
+    /// <remarks>
+    /// The only way to create one. There was a live mode too, pointed at the editor's web deployment
+    /// (giloushaker.github.io/nr-editor); that deployment is gone — the editor ships only as a desktop
+    /// app now — so it was removed with the live lanes that used it.
+    /// </remarks>
     public static async Task<NewRecruitGameDataEngine> CreateFrozenAsync(
         string staticDir,
         bool headless = true,
@@ -136,20 +128,6 @@ public sealed class NewRecruitGameDataEngine : IGameDataEngine
 
     /// <summary>Exposes the Playwright page for probe and diagnostics access.</summary>
     public IPage Page => _page ?? throw new InvalidOperationException("Engine not initialized.");
-
-    private async Task InitializeAsync(float? slowMo)
-    {
-        _playwright = await Playwright.CreateAsync();
-        _browser = await _playwright.Chromium.LaunchAsync(new BrowserTypeLaunchOptions
-        {
-            Headless = Headless,
-            SlowMo = slowMo,
-        });
-        ResourceMetrics.Acquired("browser");
-        _browserAcquired = true;
-        _page = await _browser.NewPageAsync();
-        await NrEditorStore.OpenEditorAsync(_page, BaseUrl);
-    }
 
     private async Task InitializeFrozenAsync(string staticDir, float? slowMo)
     {

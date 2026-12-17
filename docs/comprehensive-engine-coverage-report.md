@@ -205,7 +205,7 @@ The following are intentionally outside this conformance suite scope:
 
 The test suite includes **10 complex real-world roster tests** (`ComplexRealWorldRosterTests.cs`) using wh40k-9e catalogue data. These exercise multi-catalogue scenarios, linked catalogues, conditions, modifiers, constraints, and cost calculations with real game data. All 10 tests pass consistently.
 
-Additionally, **2 declarative DataSource specs** use `github:BSData/wh40k-10e@v10.6.0` to test against real wh40k 10th Edition data:
+Additionally, **2 declarative DataSource specs** use `github:WarHub/wh40k-10e@v10.6.0` (a private copy of `BSData/wh40k-10e` at that tag, since the BSData organisation was deleted on 2026-11-13) to test against real wh40k 10th Edition data:
 - `wh40k-10e-create-army` — minimal smoke test: loads all 44 catalogues, creates an Army Roster force
 - `wh40k-10e-space-marines-army` — rich multi-step spec: verifies auto-selected mandatory entries (Detachment, Show/Hide Options, Battle Size), adds Captain and Intercessor Squad with progressive type, cost, and selection count assertions
 

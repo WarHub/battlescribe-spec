@@ -71,6 +71,17 @@ internal sealed record EngineLane(string Trait, Needs Needs, PrePushPart InPrePu
     public string? DiagnosticsDir { get; init; }
 
     /// <summary>
+    /// The files of <see cref="DiagnosticsDir"/> a CI job uploads, as a glob below its per-worker
+    /// directories, when the rest must stay on the runner; unset, a job uploads the whole directory.
+    /// Anyone signed in to GitHub can download an artifact of this public repository, and the NR Editor
+    /// UI driver's DOM snapshot, store dump and console log come from the private editor copy, so only
+    /// that lane's screenshots leave the runner. <c>CiWorkflowTests.EveryUiLane_UploadsTheDiagnosticsItWrites</c>
+    /// holds a job to it both ways: it uploads <c>{DiagnosticsDir}*/{glob}</c>, and none of its upload
+    /// paths takes any other file of the directory.
+    /// </summary>
+    public string? DiagnosticsUploadOnly { get; init; }
+
+    /// <summary>
     /// The switch the driver needs before it writes anything to <see cref="DiagnosticsDir"/>, when it
     /// has one. It is a CI decision, not part of the lane: the capture runs on every failed action,
     /// expected failures included, so the job that uploads the directory sets it where the lane runs.
@@ -196,6 +207,7 @@ internal static class EngineLanes
             OtherSpecs = "BattleScribeSpec.Tests.FrozenNrGameDataUiConformanceTests.OtherSpecs",
             DiagnosticsDir = NrGameDataUiDiagnostics,
             DiagnosticsSwitch = NrGameDataUiDiagnosticsSwitch,
+            DiagnosticsUploadOnly = "**/screenshot.png",
         },
 
         // ── Excluded: needs the BattleScribe desktop app (setup.ps1 artifacts, the Java agent and a
@@ -243,22 +255,9 @@ internal static class EngineLanes
                 + "driver over every spec would add a browser clicking through the whole suite to a volunteer-run site's "
                 + "load on every scheduled run. Run nr-ui-live by hand when the UI driver changes.",
         },
-        new("LiveNrGameData", Needs.LocalBrowser | Needs.ThirdPartySite, InPrePush: PrePushPart.None,
-            "opens sessions on the NR Editor deployment",
-            ["BattleScribeSpec.Tests.LiveNrGameDataConformanceTests"])
-        {
-            EmptyHint = NrEditorUnreachable,
-            RequiredEnv = ["NR_EDITOR_URL"],
-        },
-        new("LiveNrGameDataUi", Needs.LocalBrowser | Needs.ThirdPartySite, InPrePush: PrePushPart.None,
-            "opens sessions on the NR Editor deployment",
-            ["BattleScribeSpec.Tests.LiveNrGameDataUiConformanceTests"])
-        {
-            EmptyHint = NrEditorUnreachable,
-            RequiredEnv = ["NR_EDITOR_URL"],
-            DiagnosticsDir = NrGameDataUiDiagnostics,
-            DiagnosticsSwitch = NrGameDataUiDiagnosticsSwitch,
-        },
+        // There were two more, LiveNrGameData and LiveNrGameDataUi, which drove the NR Editor's web
+        // deployment (giloushaker.github.io/nr-editor). It is gone — the editor ships only as a desktop
+        // app now — so both were retired; the frozen NR Editor lanes keep running against the saved copy.
     ];
 
     private const string NrUiDiagnostics = "artifacts/nr-ui-diagnostics";
@@ -292,10 +291,6 @@ internal static class EngineLanes
 
     private const string NrEngineUnreachable =
         "NR_ENGINE_URL is unset, or another live fixture in this process holds newrecruit.eu's whole session budget "
-        + "(the skip reason says which); Playwright browsers come from ./setup.ps1.";
-
-    private const string NrEditorUnreachable =
-        "NR_EDITOR_URL is unset, or another live fixture in this process holds the NR Editor deployment's session budget "
         + "(the skip reason says which); Playwright browsers come from ./setup.ps1.";
 
     /// <summary>

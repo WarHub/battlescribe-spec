@@ -9,8 +9,8 @@ namespace BattleScribeSpec.Tests.Features;
 /// <summary>
 /// Closes the last resource-instrumentation gap: <see cref="NewRecruitGameDataEngine"/> and
 /// <see cref="NrGameDataUiEngine"/> each launch their own Chromium and (in frozen mode) their own
-/// browser context directly — used by the single-engine fixtures <c>FrozenNrGameDataFixture</c> and
-/// <c>LiveNrGameDataUiFixture</c> — completely bypassing <see cref="NrBrowserHost"/>/
+/// browser context directly — used by the single-engine fixture <c>FrozenNrGameDataFixture</c> —
+/// completely bypassing <see cref="NrBrowserHost"/>/
 /// <see cref="NewRecruitBrowser"/> and the already-instrumented engine pools
 /// (<see cref="NewRecruitEnginePool"/>, <see cref="NrGameDataUiEnginePool"/>). Without this,
 /// <c>harness.resource.count</c> silently under-reports every single-engine (non-pooled) NR
@@ -18,9 +18,8 @@ namespace BattleScribeSpec.Tests.Features;
 /// </summary>
 /// <remarks>
 /// Uses a real Chromium via Playwright — these engines have no other lifecycle to instrument. Both
-/// tests exercise the <b>frozen</b> creation path (<c>CreateFrozenAsync</c>), which is the only
-/// self-owned path that is hermetically testable without live network access (see the "not
-/// covered" note below for the live path). Gated with <c>Assert.SkipWhen</c> on the same static
+/// tests exercise the <b>frozen</b> creation path (<c>CreateFrozenAsync</c>), the only self-owned
+/// path either engine has since the live NR Editor lanes were retired. Gated with <c>Assert.SkipWhen</c> on the same static
 /// test-data / Playwright-availability checks the existing frozen NR fixtures use, and tagged with
 /// a matching <c>Engine</c> trait so they are excluded from the <c>core</c> profile exactly like
 /// every other real-browser test in this repo. See

@@ -219,6 +219,17 @@ a shared framework it needs. A stale `COPY` list is only wrong relative to a pro
 moves, so no lint rule finds it; building the image does. The image ships **no engine** (the built-in
 one needs third-party jars from a token-gated archive) — bring your own adapter as a connectable.
 
+**Actions are pinned by `.github/workflows/actions.lock`; after editing a `uses:` line, run
+`gh actions-lock` and commit the result.** A workflow or `.github/actions/setup` names each action by
+its full release tag (`actions/checkout@v7.0.1`, never `@v7` and never a commit SHA), and the
+lockfile — written by the [`gh actions-lock`](https://github.com/github/gh-actions-lock) extension,
+never by hand — records the commit each tag resolves to. `gh actions-lock --verify` is the check.
+Workflows reference the setup action as `$/.github/actions/setup` (this repository at the workflow's
+own commit), not `./…`: the lockfile cannot cover the actions a workspace-relative action calls.
+Dependabot's `github-actions` updates move a tag and its lock entry together. Tokens are least
+privilege: `ci.yml` and the snapshot workflow default to `contents: read`, a job that needs more says
+so in its own `permissions:`, and every checkout sets `persist-credentials: false`.
+
 **There are no NuGet lock files, on purpose.** `Directory.Packages.props` pins every version exactly,
 with transitive pinning on, and is the single record of what a restore resolves. The lock files it
 used to be shadowed by went stale on every Dependabot bump that reached a project only through a
@@ -237,12 +248,17 @@ what `setup.ps1` provisions, and says so rather than leaving a green run that ne
 frozen lane that skips whole for want of its snapshot fails the run with exit 8, naming the lane and
 the fix; with no Playwright browsers the browser tests fail outright (exit 2), and the lanes that went
 empty are named with the fix all the same. Its skips are specs that opt an engine out and, without the
-wh40k data, the real-world tests. The critical path is the in-process `BsRoster` lane, not any UI lane.
+wh40k data, the real-world tests — and the two real-world specs, whose data (the private
+WarHub/wh40k-10e) `setup.ps1` fetches only for an account that can read it. Under CI those two fail
+instead of skipping. The critical path is the in-process `BsRoster` lane, not any UI lane.
 
 **Not in `pre-push`:** the BattleScribe desktop-app lanes (`bs-ui-roster`, `bs-ui-gamedata` — run them
 when you touch the BS UI drivers or `src/bs-ui-java-agent/`), the live lanes that open sessions on
-third-party sites (`nr-live*`, `nr-ui-live`, `nr-editor-live`, `nr-editor-ui-live`), and all but the
-kitchen-sink half of the NR UI roster lane (`nr-ui-frozen` runs it whole, ~27 minutes).
+third-party sites (`nr-live*`, `nr-ui-live`), and all but the kitchen-sink half of the NR UI roster
+lane (`nr-ui-frozen` runs it whole, ~27 minutes). There is no live NR Editor lane any more:
+`nr-editor-live` and `nr-editor-ui-live` drove the editor's web deployment
+(giloushaker.github.io/nr-editor), which is gone — the editor ships only as a desktop app now — so
+they were retired, and the frozen NR Editor lanes run the same specs against the saved copy.
 `dotnet run --project tests/BattleScribeSpec.Tests.csproj --no-build -- --list-test-profiles` lists every
 profile with its purpose.
 
@@ -303,14 +319,16 @@ what it assumes, so the next bump breaks it in one place with a message that nam
 
 ## NR Editor frozen tests
 
-The frozen NR Editor GameData tests serve the **gh-pages static deployment** of the
-[NR Editor](https://github.com/giloushaker/nr-editor) locally via Playwright route
-interception. No network access needed. The static files are downloaded by `setup.ps1`, which
-checks out the **exact commit** pinned in `testdata.json` (fetch-by-SHA, so the pin holds after
-it stops being the `gh-pages` tip) and **fails** if that commit cannot be obtained — it never
-substitutes the branch tip. Re-pinning is a deliberate edit to `testdata.json`, and because a
-`testdata.json` change swaps out what the frozen suites replay, any PR touching that file runs
-the thorough jobs — the NR Editor lanes in `thorough-conformance` among them.
+The frozen NR Editor GameData tests serve a saved copy of the NR Editor's **gh-pages static
+deployment** locally via Playwright route interception. No network access needed. That deployment
+(giloushaker.github.io/nr-editor) is gone, and so is the commit it was built from — the editor ships
+only as a desktop app now — so the copy is kept as a release asset of the private
+`WarHub/nr-editor-archive` (the gh-pages tree at `d756d17e`, zipped). `setup.ps1` downloads the asset
+`testdata.json` pins, **fails** unless its sha256 matches the pin, and only then extracts it to
+`.testdata/nr-editor/`; an account that cannot read the repository passes `-SkipNrEditor` and runs no
+NR Editor lane. Re-pinning is a deliberate edit to `testdata.json`, and because a `testdata.json`
+change swaps out what the frozen suites replay, any PR touching that file runs the thorough jobs — the
+NR Editor lanes in `thorough-conformance` among them.
 
 ## BS desktop UI tests (local)
 
@@ -403,7 +421,7 @@ pwsh -File tools/format-specs.ps1                                               
 | `src/BattleScribeSpec.TestKit/GameData/GameDataTypes.cs` | GameData state records |
 | `src/BattleScribeSpec.TestKit/GameData/GameDataSpecModels.cs` | GameData YAML spec model classes |
 | `src/BattleScribeSpec.TestKit/GameData/GameDataRunner.cs` | GameData assertion engine |
-| `src/BattleScribeSpec.NewRecruit/NewRecruitGameDataEngine.cs` | NR Editor GameData adapter (live + frozen) |
+| `src/BattleScribeSpec.NewRecruit/NewRecruitGameDataEngine.cs` | NR Editor GameData adapter (frozen) |
 | `src/BattleScribeSpec.NewRecruit/NrEditorStore.cs` | What both NR GameData engines share: opening the editor, import on the `system` route, open via `goto_catalogue`, static routing, state reads |
 | `src/BattleScribeSpec.NrGameDataUiDriver/NrGameDataUiEngine.cs` | NR Editor GameData UI driver (Playwright UI) |
 | `src/BattleScribeSpec.NrGameDataUiDriver/NrGameDataUiActions.cs` | NR GameData UI mutations + state reads |

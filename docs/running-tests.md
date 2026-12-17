@@ -120,7 +120,7 @@ exported in your shell tunes a run and never shrinks it:
 
 | Kind | What it does | In a profiled run |
 |---|---|---|
-| Default | tunes how a lane runs — endpoint URLs (`NR_ENGINE_URL`, `NR_EDITOR_URL`), `NR_HEADLESS`, `NR_VISUAL`, `NR_SLOW_MO`, timeouts, paths, diagnostics | your value wherever you set one, printed `(caller)`; otherwise the profile's, if it gives one |
+| Default | tunes how a lane runs — the endpoint URL (`NR_ENGINE_URL`), `NR_HEADLESS`, `NR_VISUAL`, `NR_SLOW_MO`, timeouts, paths, diagnostics | your value wherever you set one, printed `(caller)`; otherwise the profile's, if it gives one |
 | Internal | set by the harness, on itself or on a child process it starts | not yours to set |
 | Retired | read by nothing; `ConcurrencyPolicy` answers what each one used to | — |
 
@@ -243,12 +243,20 @@ A bare `--filter "DisplayName~<id>"` reaches more than the spec's offline lanes:
 which skip without their URL. Narrowing `pre-push` instead — AGENTS.md's one-spec line — runs the spec
 through every offline per-spec engine, plus its lint and schema rows.
 
-The **real-world tests** (`RealWorld*` classes, 21 tests) load the Warhammer 40k 9th edition data that
-`./setup.ps1` clones into `.testdata/wh40k-9e` unless told `-SkipWh40k` (`WH40K_DATA_DIR` points them at
-another copy). `pre-push` includes them, and they skip where the data is absent — most of its skips on
-such a machine. To run only them, unprofiled:
+The **real-world tests** (`RealWorld*` classes, 21 tests) load the Warhammer 40k 9th edition data in
+`.testdata/wh40k-9e` (`WH40K_DATA_DIR` points them at another directory). `./setup.ps1` cloned it from
+BSData/wh40k-9e until the BSData organisation was deleted on 2026-11-13; it cannot download it any more,
+and keeps a copy that is already there. `pre-push` includes them, and they skip where the data is absent
+— most of its skips on such a machine. To run only them, unprofiled:
 `dotnet test --project tests/BattleScribeSpec.Tests.csproj --filter "FullyQualifiedName~RealWorld"`;
 without the data every row skips, and the run exits 8.
+
+The two **real-world specs** (`specs/roster/real-world/`) read `github:WarHub/wh40k-10e@v10.6.0`, a
+private copy of BSData/wh40k-10e at that tag. `./setup.ps1` fetches it into
+`.testdata/datasource-cache/` with your `gh` login (`-SkipDataSources` leaves it out). An account that
+cannot read it gets a `[SKIP]` there, and every lane skips the two specs with the same explanation; a copy
+of the tree put at the path the message names is used as it is. Under CI (`CI=true`) both are failures,
+never skips: CI's setup token can read it, so a missing copy there is a broken setup.
 
 ## Proving a guard can fail
 

@@ -28,20 +28,17 @@ NrGameDataUiEngine (IGameDataEngine)
 **Engine name in specs**: `newrecruit-ui`. The authoritative source for selectors is
 `NrGameDataUiActions.cs` — read it before changing an action.
 
-## Frozen vs. live mode
+## Frozen mode only
 
-| Mode | Description |
-|------|-------------|
-| Frozen | Serves `.testdata/nr-editor/` static files locally via Playwright route interception |
-| Live | Connects to the live NR Editor at `NR_EDITOR_URL` |
+`NrGameDataUiEngine.CreateFrozenAsync` serves `.testdata/nr-editor/` static files locally via
+Playwright route interception. There is no live mode any more: the editor's web deployment
+(giloushaker.github.io/nr-editor) is gone — the editor ships only as a desktop app now — so the live
+mode and its `nr-editor-ui-live` profile were retired. `setup.ps1` downloads `.testdata/nr-editor/` (a
+saved copy of that deployment, pinned in `testdata.json` and shared with `NewRecruitGameDataEngine`)
+and the Playwright browsers.
 
-Both use `NrGameDataUiEngine`; the difference is `CreateFrozenAsync` vs `CreateAsync`.
-`setup.ps1` downloads `.testdata/nr-editor/` (the NR Editor gh-pages snapshot pinned in
-`testdata.json`, shared with `NewRecruitGameDataEngine`) and the Playwright browsers.
-
-Test profiles: `dotnet test --project tests/BattleScribeSpec.Tests.csproj -p:TestProfile=nr-editor-ui-frozen` (in `pre-push`, static route
-interception, no network) and `…=nr-editor-ui-live` (sets `NR_EDITOR_URL`; it used to leave it to you,
-and every test skipped without it).
+Test profile: `dotnet test --project tests/BattleScribeSpec.Tests.csproj -p:TestProfile=nr-editor-ui-frozen` (in `pre-push`, static route
+interception, no network).
 
 ## Probe — discover selectors
 
@@ -49,8 +46,8 @@ and every test skipped without it).
 dotnet run --project src/BattleScribeSpec.Cli -- probe --engine newrecruit --ui my-gamedata-spec
 ```
 
-Always runs headed (`NR_HEADLESS` does not apply). Prefers the frozen static files, falling
-back to `NR_EDITOR_URL` (default `https://giloushaker.github.io/nr-editor`). In the REPL:
+Always runs headed (`NR_HEADLESS` does not apply). Serves the frozen static files, and stops with
+a pointer to `./setup.ps1` when they are missing. In the REPL:
 
 ```javascript
 const pinia = document.querySelector('#__nuxt')?.__vue_app__?.config?.globalProperties?.$pinia
@@ -97,9 +94,11 @@ Notes baked into `FindTreeNodeByIdAsync` / `AddEntry`:
 
 On failure, `NrGameDataUiDiagnostics.CaptureAsync()` writes
 `artifacts/nr-gamedata-ui-diagnostics/{timestamp}-{specId}/`: `screenshot.png`, `console.txt`,
-`editor-state.json` (full Pinia `editorStore`), `dom.html`. On a CI failure: open the
-screenshot, check `editor-state.json` for the state the driver thought was loaded, then
-`console.txt` for JS errors.
+`editor-state.json` (full Pinia `editorStore`), `dom.html`. Locally: open the screenshot, check
+`editor-state.json` for the state the driver thought was loaded, then `console.txt` for JS errors.
+A CI failure's artifact carries the screenshots only: the other three come from the private editor
+copy, and an artifact of this public repository can be downloaded by anyone signed in to GitHub.
+For them, rerun the failing spec locally with `NR_GAMEDATA_UI_DIAGNOSTICS=1`.
 
 ## How to extend
 

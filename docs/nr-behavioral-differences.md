@@ -218,6 +218,21 @@ BattleScribe's auto-select only triggers for `field=selections` constraints.
 An entry with `min=1, field=forces` is NOT auto-selected. NR auto-selects
 based on any `min>=1` regardless of field type.
 
+### Old-format upgrades on load (live client only)
+| Spec | Issue |
+|------|-------|
+| `roundtrip/roundtrip-load-schema-version-mismatch` | NR's live client loads a current-shape roster declaring `battleScribeVersion="1.15b"` with no selections |
+
+New Recruit's live client (39.17 in December 2026) runs BattleScribe's old format upgrades on a
+roster before reading it, one for each format version after the `battleScribeVersion` it declares.
+The 2.01 upgrade expects the older shape, where a force's selections sat under its categories, and
+rebuilds each force with a new `<selections>` holding what it found there — nothing, for a file of
+the current shape — ahead of the file's own, so the roster loads empty. BattleScribe reads by element
+name and carries the version without acting on it, and the frozen snapshot's client (37.6) loads the
+file in full. The spec records it as `engines: {newrecruit-live: fail}`: only the live lane
+(`LiveNrRosterConformanceTests`) reads that key, before `newrecruit`, so the frozen NR lanes go on
+asserting the full load and the live lane reports a pass once the client stops doing this.
+
 ### Which node an error is raised on
 
 Both engines now report a raising node (`raisedOnType`/`raisedOnId`), and they do not always

@@ -7,10 +7,12 @@
     }
   },
   "nr-editor": {
-    "type": "archive",
-    "repo": "giloushaker/nr-editor",
-    "ref": "gh-pages",
-    "commit": "d756d17e737665042f31c823b2d4e7b88a4825b5"
+    "repo": "WarHub/nr-editor-archive",
+    "tag": "gh-pages-d756d17e",
+    "pattern": "nr-editor-gh-pages-d756d17e.zip",
+    "assetSha256": {
+      "nr-editor-gh-pages-d756d17e.zip": "d7852c3ba7da76b1cf049bfb8cef377515d5e993e1320491cc129c26ff3a5293"
+    }
   },
   "battlescribe-app": {
     "repo": "WarHub/battlescribe-archive",

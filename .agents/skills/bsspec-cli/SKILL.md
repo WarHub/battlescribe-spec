@@ -146,7 +146,7 @@ before reproducing locally:
 | BS Roster UI | `artifacts/bs-ui-diagnostics/` | scene graph, all-windows dump, thread dump, screenshot, stack trace |
 | NR Roster UI | `artifacts/nr-ui-diagnostics/` | screenshot, console log, DOM snapshot, Pinia state |
 | BS GameData UI | `artifacts/bs-gamedata-ui-diagnostics/` | scene + thread dump, data-state JSON, screenshot |
-| NR GameData UI | `artifacts/nr-gamedata-ui-diagnostics/` | screenshot, console log, editorStore JSON, DOM |
+| NR GameData UI | `artifacts/nr-gamedata-ui-diagnostics/` | screenshot, console log, editorStore JSON, DOM (CI uploads the screenshot only) |
 
 ## Environment setup
 
@@ -154,7 +154,7 @@ Run `setup.ps1` once: it downloads BattleScribe + the Liberica JDK, builds the J
 and downloads the NR Editor frozen static files and Playwright browsers. Everything is then
 auto-discovered — no env vars needed. Optional overrides: `BS_UI_JAVA_PATH`, `BS_UI_APP_DIR`,
 `BS_UI_AGENT_JAR` (BS UI artifacts); `NR_ENGINE_URL` (live NR roster, default
-`https://www.newrecruit.eu`); `NR_EDITOR_URL` (live NR Editor).
+`https://www.newrecruit.eu`).
 
 ## Reference files
 

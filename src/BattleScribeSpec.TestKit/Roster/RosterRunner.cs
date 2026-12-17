@@ -21,6 +21,7 @@ public sealed class RosterRunner
     private string _specId = "";
     private string? _specDir;
     private string? _harnessError;
+    private string? _missingDataSource;
 
     /// <summary>
     /// Set when an <c>expectFailure</c> step's expectation was not met. The step loop's own catch
@@ -115,6 +116,7 @@ public sealed class RosterRunner
         _specId = spec.Id;
         _specDir = spec.SourceDirectory;
         _harnessError = null;
+        _missingDataSource = null;
         _abortRun = false;
         try
         {
@@ -196,6 +198,14 @@ public sealed class RosterRunner
                 }
             }
         }
+        catch (DataSourceUnavailableException ex)
+        {
+            // The machine's, not the spec's: recorded as a failure like any other setup failure, and
+            // named, so a lane can tell it apart (SpecResult.MissingDataSource, DataSourcePolicy).
+            _errors.Add($"Setup failed: {ex.Message}");
+            _harnessError = $"{ex.GetType().Name}: {ex.Message}";
+            _missingDataSource = ex.Message;
+        }
         catch (Exception ex)
         {
             _errors.Add($"Setup failed: {ex.GetType().Name}: {ex.Message}");
@@ -216,6 +226,7 @@ public sealed class RosterRunner
         return new SpecResult(spec.Id, spec.Category, spec.Description, [.. _errors])
         {
             HarnessError = _harnessError,
+            MissingDataSource = _missingDataSource,
             SkippedSteps = [.. _skippedSteps],
         };
     }
