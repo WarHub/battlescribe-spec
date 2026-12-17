@@ -130,7 +130,7 @@ public static class NrUiActions
             {
                 // Forces already exist — open via List Options dropdown
                 await page.Locator(".dotsMenuContainer").Filter(new() { HasText = "List Options" }).First.ClickAsync();
-                await ClickMenuItemAsync(page, page.GetByText("Add Force").First);
+                await ClickMenuItemAsync(page, ListOptionsItem(page, "Add Force"));
             }
 
             await forcesPanel.WaitForAsync(new() { State = WaitForSelectorState.Visible, Timeout = NrUiTimeouts.Interaction });
@@ -138,8 +138,8 @@ public static class NrUiActions
 
         // Point the panel at the catalogue this force belongs to, before reading the list off it.
         //
-        // NR renders `select.faction-select` here whenever the roster's system has more than one
-        // playable catalogue, and the force list below is derived from it — the add-force component
+        // NR renders a faction picker here whenever the roster's system has more than one playable
+        // catalogue, and the force list below is derived from it — the add-force component
         // filters by `newForceBook` and passes that book to `roster.insertForce(book, entryId)`,
         // which is also what calls `addCatalogue()` to bring the second catalogue into the roster.
         // Skipping it does not "just work": the panel stays on the list's own catalogue, so a force
@@ -172,7 +172,48 @@ public static class NrUiActions
             throw new TimeoutException($"Force '{forceName}' not found in the forces panel (no matching entry visible)");
         }
 
-        return await WaitForNewForceUidAsync(page, before);
+        var uid = await WaitForNewForceUidAsync(page, before);
+        await EnsureForceCatalogueAsync(page, uid, catalogueId);
+        return uid;
+    }
+
+    /// <summary>
+    /// Fails the step when the force NR built belongs to a catalogue other than the one asked for.
+    /// </summary>
+    /// <remarks>
+    /// The catalogue picker is optional by design (see <see cref="SelectForceCatalogueAsync"/>), so
+    /// a picker the driver no longer recognises looks exactly like a system with one catalogue: the
+    /// step goes on and builds the force against the list's own book. That is how New Recruit 39.17
+    /// broke force/force-multi-catalogue-two-forces without a single failed action. 39.17 moved the
+    /// <c>faction-select</c> class from the native <c>select</c> to the picker that wraps it, the
+    /// driver found no picker, and the spec failed two steps later on "expected Beta Unit but got
+    /// Alpha Unit", which blames the entry. This check reads the catalogue back off the new force,
+    /// with the state reader's own accessor, so a picker the driver misses fails here instead.
+    /// </remarks>
+    private static async Task EnsureForceCatalogueAsync(IPage page, string? forceUid, string? catalogueId)
+    {
+        if (forceUid is null || catalogueId is null)
+        {
+            return;
+        }
+
+        var actual = await page.EvaluateAsync<string?>("""
+            (uid) => {
+                const pinia = document.querySelector('#__nuxt')
+                    ?.__vue_app__?.config?.globalProperties?.$pinia;
+                const army = pinia?._s?.get('lists')?.currentList?.army ?? window.__bsspec?.army;
+                const force = (army?.getForces?.() || []).find(f => f.uid === uid);
+                return force ? (force.catalogueId || force.getId?.() || null) : null;
+            }
+            """, forceUid);
+
+        if (actual is not null && actual != catalogueId)
+        {
+            throw new HarnessFaultException(
+                $"NR UI: the force added for catalogue '{catalogueId}' was built against '{actual}'. The "
+                + "add-force panel's catalogue picker was not found or not applied, so NR kept the list's "
+                + "own catalogue.");
+        }
     }
 
     /// <summary>
@@ -180,11 +221,17 @@ public static class NrUiActions
     /// <para>
     /// No-op when the picker is absent — NR only renders it for a system with more than one
     /// playable catalogue, so a single-catalogue spec has nothing to choose and every existing
-    /// spec keeps its current behaviour.
+    /// spec keeps its current behaviour. <see cref="EnsureForceCatalogueAsync"/> checks the result.
+    /// </para>
+    /// <para>
+    /// The picker is NR's own select component: a native <c>select</c> wrapped in the element that
+    /// carries <c>faction-select</c> (from 39.17; until then the class was on the <c>select</c>
+    /// itself). The component builds its menu from that select's options and takes its value from
+    /// the select's change event, so choosing an option on the native select is choosing the faction.
     /// </para>
     /// </summary>
     private static Task SelectForceCatalogueAsync(IPage page, string? catalogueId)
-        => SelectCatalogueInPickerAsync(page, page.Locator("select.faction-select").First, catalogueId, "add-force");
+        => SelectCatalogueInPickerAsync(page, page.Locator(".faction-select select").First, catalogueId, "add-force");
 
     /// <summary>
     /// Points a catalogue picker at <paramref name="catalogueId"/>, by name, and refuses to guess.
@@ -902,66 +949,98 @@ public static class NrUiActions
     // ===== Roster-level operations =====
 
     /// <summary>
-    /// Sets a cost limit via the "List Configuration" dialog:
-    /// List Options → "List Configuration" → fill .maxCostInput for the target type → close.
+    /// Sets a cost limit through the roster's List settings dialog:
+    /// List Options → "List settings" → the cost type's limit field → close.
     /// </summary>
     public static async Task SetCostLimitAsync(IPage page, string costTypeId, decimal value)
     {
-        // A cost type the roster does not carry has no input in the dialog, and waiting for one
-        // spent the whole interaction timeout and reported a harness fault. It is the spec naming
-        // something that is not there — the same check, against the same store list, that the
-        // store-direct engine makes.
-        var known = await page.EvaluateAsync<bool>("""
+        // Which row of the dialog is this cost type's. The dialog lists the roster's maxCosts in
+        // store order, leaving out a hidden cost type that carries no limit — the filter NR's own
+        // openListConfig applies — and labels each row with the cost type's name and nothing else:
+        // the field has no id to address it by. So the row is found by its position in that same
+        // filtered list, and checked against the name, which is catalogue data rather than UI
+        // wording. A cost type the roster does not carry is the spec naming something that is not
+        // there — the same lookup, against the same store list, that the store-direct engine makes.
+        var target = await page.EvaluateAsync<System.Text.Json.JsonElement>("""
             (costTypeId) => {
                 const pinia = document.querySelector('#__nuxt')
                     ?.__vue_app__?.config?.globalProperties?.$pinia;
                 const army = pinia?._s?.get('lists')?.currentList?.army ?? window.__bsspec?.army;
                 const maxCosts = army?.getMaxCosts?.();
-                // No list to consult is not a verdict: let the dialog path find out.
-                return !Array.isArray(maxCosts) || maxCosts.some(c => c.typeId === costTypeId || c.name === costTypeId);
+                if (!Array.isArray(maxCosts)) return { status: 'no-list' };
+                const cost = maxCosts.find(c => c.typeId === costTypeId || c.name === costTypeId);
+                if (!cost) return { status: 'unknown' };
+                const shown = maxCosts.filter(c => c.hidden !== true || c.value != null && c.value >= 0);
+                const index = shown.indexOf(cost);
+                return index < 0
+                    ? { status: 'hidden', name: String(cost.name ?? '') }
+                    : { status: 'ok', index, count: shown.length, name: String(cost.name ?? '') };
             }
             """, costTypeId);
-        if (!known)
+        var status = target.GetProperty("status").GetString();
+        switch (status)
         {
-            throw new SpecAddressingException($"NR UI: Cost type '{costTypeId}' not found in roster maxCosts.");
+            case "unknown":
+                throw new SpecAddressingException($"NR UI: Cost type '{costTypeId}' not found in roster maxCosts.");
+            case "no-list":
+                throw new HarnessFaultException(
+                    $"NR UI: no roster in the lists store to find cost type '{costTypeId}' in — setCostLimit ran outside the roster editor.");
+            case "hidden":
+                // NR offers no field for it: the dialog is the only way the UI sets a limit.
+                throw new NotSupportedException(
+                    $"NR UI: cost type '{costTypeId}' ({target.GetProperty("name").GetString()}) is hidden and has no limit, so NR's List settings dialog offers no field for it.");
         }
 
-        await DismissOverlaysAsync(page);
+        var index = target.GetProperty("index").GetInt32();
+        var count = target.GetProperty("count").GetInt32();
+        var name = target.GetProperty("name").GetString() ?? "";
 
-        // Open "List Options" dropdown
+        await DismissOverlaysAsync(page);
         await page.Locator(".dotsMenuContainer").Filter(new() { HasText = "List Options" }).First.ClickAsync();
 
-        // Click the "List Configuration" menu item. Matched by its label, because the icon that
-        // used to identify it (img[alt='edit cost limits']) is now an <nr-icon> with no alt and no
-        // title. The item's own markup is otherwise unchanged across v34.93 and v35.12:
-        // `<div class="imgBt"><span class="dropDownIcon">[icon]</span><span>List Configuration</span></div>`.
-        // Label-matching is already how this driver picks every other menu item (Rename Unit,
-        // Duplicate Force, and the "List Options" opener two lines up).
-        await ClickMenuItemAsync(page, page.Locator(".subMenu .imgBt")
-            .Filter(new() { HasText = "List Configuration" })
-            .First);
+        // Menu items are matched by their label, as the driver does for every other menu item: the
+        // item's icon is an <nr-icon> whose rendered markup carries no name, and the menu offers
+        // nothing else to tell its items apart. Its role is the ARIA one, not a class name.
+        await ClickMenuItemAsync(page, ListOptionsItem(page, "List settings"));
 
-        // Wait for the configuration dialog to appear with cost limit inputs
-        // Use attribute selector since typeId often contains special chars (dots, dashes)
-        var costInput = page.Locator($"input[id='{costTypeId}']");
-        await costInput.WaitForAsync(new() { State = WaitForSelectorState.Visible, Timeout = NrUiTimeouts.Interaction });
+        var dialog = page.Locator(ListSettingsDialogSelector);
+        await dialog.WaitForAsync(new() { State = WaitForSelectorState.Visible, Timeout = NrUiTimeouts.Interaction });
+        var rows = dialog.Locator("label.limitRow");
+        var rowCount = await rows.CountAsync();
+        var row = rows.Nth(index);
+        var rowName = rowCount == count ? (await row.Locator(".limitUnit").InnerTextAsync()).Trim() : null;
+        if (rowCount != count || rowName != name.Trim())
+        {
+            throw new HarnessFaultException(
+                $"NR UI: the List settings dialog does not list cost types the way the store does — expected {count} limit rows with row {index} named '{name}', found {rowCount} rows"
+                + (rowName is null ? "." : $" and row {index} named '{rowName}'."));
+        }
 
-        // Set the value exactly as written, and let NR decide what it means. Two translations used to
-        // happen here first. `(int)value` truncated 12.5 to 12 before NR saw it (NR's own input
-        // truncates too, as it happens — boundary-cost-limit-fractional). And a negative limit was
-        // typed as an EMPTY field, on the theory that empty is how the dialog spells "none"; NR
-        // stores that as the string "", which its own "is there a limit?" test (undefined, null, or
-        // below zero) does not recognise as none, so the lane read back a limit nobody set. A
-        // negative number typed as-is is below zero, which NR does treat as no limit.
+        // Set the value exactly as written, and let NR decide what it means: its own handler reads
+        // the field with parseInt, so 12.5 is stored as 12 (boundary-cost-limit-fractional), and a
+        // negative number — or anything that is not one — as -1, which is NR's "no limit". The
+        // driver used to translate first: `(int)value` truncated before NR saw it, and a negative
+        // limit was typed as an empty field, which an older client stored as "" and then read back
+        // as a limit nobody set.
+        var costInput = row.Locator("input.limitInput");
         var valueStr = value.ToString(System.Globalization.CultureInfo.InvariantCulture);
         await costInput.FillAsync(valueStr);
         await costInput.DispatchEventAsync("change");
 
-        // Close the dialog, and wait for it to BE closed — the input disappearing is the
-        // observable end of it, and callers read the roster right afterwards.
+        // Close the dialog, and wait for it to BE closed — callers read the roster right afterwards.
         await page.Keyboard.PressAsync("Escape");
-        await costInput.WaitForAsync(new() { State = WaitForSelectorState.Hidden, Timeout = NrUiTimeouts.Interaction });
+        await dialog.WaitForAsync(new() { State = WaitForSelectorState.Detached, Timeout = NrUiTimeouts.Interaction });
     }
+
+    /// <summary>NR's List settings dialog: the roster's name, note, cost limits and book version.</summary>
+    private const string ListSettingsDialogSelector = "[role='dialog']:has(.listCfg)";
+
+    /// <summary>
+    /// An item of the List Options menu, by its label. The menu is the ARIA menu the List Options
+    /// button opens; only one is open at a time.
+    /// </summary>
+    private static ILocator ListOptionsItem(IPage page, string label) =>
+        page.Locator("[role='menu']").GetByRole(AriaRole.Menuitem, new() { Name = label, Exact = true });
 
     /// <summary>
     /// Sets custom name/notes for a force or selection via UI interaction.
@@ -1659,7 +1738,12 @@ public static class NrUiActions
     /// </summary>
     /// <remarks>
     /// <para>
-    /// All three menus are NR's SubMenu component, and picking an item does not close it: its
+    /// NR has two menu components. List Options is an ARIA menu (<c>[role=menu]</c>), which closes
+    /// on select; the wait below covers it the same way, so a dialog its item opens is never found
+    /// while the menu is still on its way out.
+    /// </para>
+    /// <para>
+    /// Force Options and Unit Options are NR's SubMenu component, and picking an item does not close it: its
     /// `hideSubMenu` defers the close through `setTimeout(…, 0)`. Until that timer runs the menu is
     /// live in two ways that break whatever the driver does next. It is teleported into #popups
     /// AHEAD of any dialog the item opened — `[overlay, subMenu, dialog]` — so anything that finds
@@ -1684,7 +1768,7 @@ public static class NrUiActions
     private static async Task ClickMenuItemAsync(IPage page, ILocator item, int timeoutMs = NrUiTimeouts.Interaction)
     {
         await item.ClickAsync(new() { Timeout = timeoutMs });
-        await page.Locator("#popups .subMenu").First.WaitForAsync(
+        await page.Locator("#popups .subMenu, [role='menu']").First.WaitForAsync(
             new() { State = WaitForSelectorState.Detached, Timeout = NrUiTimeouts.Interaction });
     }
 

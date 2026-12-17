@@ -5,16 +5,17 @@ namespace BattleScribeSpec.NrRosterUiDriver;
 
 /// <summary>
 /// Helpers for the setup phase of NrRosterUiEngine:
-///   1. Loading game data files into NR via the "Add From Folder" UI flow
+///   1. Loading game data files into NR via the add-games dialog's folder import
 ///      (mocking showDirectoryPicker so NR handles its full init pipeline).
 ///   2. Creating a new roster/list via the NR "Create List" UI dialog.
 /// </summary>
 public static class NrUiSetup
 {
     /// <summary>
-    /// Load game data XML files into NR via its native "Add From Folder" UI flow.
-    /// Injects a directory picker mock, then navigates to MySystems → "Add More Games"
-    /// → "Add From Folder" so NR handles the full loading pipeline itself.
+    /// Load game data XML files into NR via its native add-from-a-folder UI flow.
+    /// Injects a directory picker mock, then navigates to MySystems, opens the add-games dialog and
+    /// clicks its folder button (<see cref="NrAddGamesDialog"/>), so NR handles the full loading
+    /// pipeline itself.
     /// </summary>
     public static async Task LoadGameDataAsync(
         NewRecruitBrowser browser,
@@ -37,14 +38,14 @@ public static class NrUiSetup
 
         // Wait for MySystems to have actually rendered, rather than for 500ms to pass.
         //
-        // "Add more games" is the control this method clicks two statements below, and it exists only
-        // on this page — so its visibility IS "the route settled and painted", which is what the sleep
-        // was standing in for. Measured at ~30ms against a flat 500ms, and strictly stronger: a slow
-        // render satisfies this and did not satisfy the sleep.
+        // The page's add-games button is the control this method clicks two statements below, and it
+        // exists only on this page — so its visibility IS "the route settled and painted", which is
+        // what the sleep was standing in for. Measured at ~30ms against a flat 500ms, and strictly
+        // stronger: a slow render satisfies this and did not satisfy the sleep.
         // Install the system from MySystems, retrying the WHOLE sequence if NR navigates away.
         //
-        // The four steps below (be on MySystems, open the install popup, choose Add From Folder, and
-        // see the system land in the store) are one unit of work, and the page can be taken out from
+        // The four steps below (be on MySystems, open the add-games dialog, choose the folder import,
+        // and see NR finish it) are one unit of work, and the page can be taken out from
         // under any of them: the previous spec's CreateRosterAsync returns while NR's own navigation
         // to the editor may still be in flight, and when it lands it takes this page with it. The
         // controls used here exist only on MySystems, so they were visible, then gone.
@@ -67,7 +68,7 @@ public static class NrUiSetup
         //
         // ── The FOURTH step, and why it was not always inside this loop ──
         //
-        // The guarded unit used to end at "Add From Folder was clicked". But that only establishes
+        // The guarded unit used to end at "the folder button was clicked". But that only establishes
         // that the BUTTONS WERE PRESSED; what the caller needs is that the SYSTEM IS INSTALLED, and
         // that landed one statement later, outside the loop. A drift into that window was past the
         // guard and unrecoverable. It presented as `Setup failed: TimeoutException: Timeout 30000ms
@@ -91,8 +92,9 @@ public static class NrUiSetup
         // click-add-from-folder 363. So every drift observed LOCALLY arrives during the guarded
         // clicks — which is precisely why the guard has always looked sufficient. What walks past it
         // is the same drift arriving in the window after them: 67ms wide on average, 5s at its worst.
-        var addMoreGames = page.GetByText("Add more games").First;
-        var addFromFolder = page.GetByText("Add From Folder").First;
+        var addGames = NrAddGamesDialog.OpenButton(page);
+        var dialog = NrAddGamesDialog.Dialog(page);
+        var addFromFolder = NrAddGamesDialog.FolderButton(page);
 
         for (var attempt = 1; ; attempt++)
         {
@@ -107,7 +109,7 @@ public static class NrUiSetup
                         null,
                         NrUiTimeouts.Condition,
                         "() => 'pathname=' + location.pathname");
-                    await addMoreGames.WaitForAsync(
+                    await addGames.WaitForAsync(
                         new() { State = WaitForSelectorState.Visible, Timeout = NrUiTimeouts.Interaction });
                     await WaitForTransitionsAsync(page);
                 });
@@ -124,20 +126,26 @@ public static class NrUiSetup
                 await NrUiTiming.MeasureAsync("load-gamedata/inject-picker-mock", () =>
                     InjectDirectoryPickerMockAsync(page, files));
 
-                await NrUiTiming.MeasureAsync("load-gamedata/click-add-more-games", () =>
-                    ClickWhenReadyAsync(page, addMoreGames, "Add more games"));
+                // Only when the dialog is not already up. NR keeps it in its popup layer, so a retry
+                // that comes back to MySystems after the page drifted away finds it still open — over
+                // the button this would otherwise try to click.
+                if (!await dialog.IsVisibleAsync())
+                {
+                    await NrUiTiming.MeasureAsync("load-gamedata/click-add-games", () =>
+                        ClickWhenReadyAsync(page, addGames, "the games page's add-games button"));
+                }
 
                 // Triggers showDirectoryPicker(). No wait before it: the 500ms that used to sit here
                 // stood in for "the popup has rendered its options", which ClickAsync already waits
                 // for — on the specific element, with actionability — so the sleep could only be
                 // redundant or too short.
                 await NrUiTiming.MeasureAsync("load-gamedata/click-add-from-folder", () =>
-                    ClickWhenReadyAsync(page, addFromFolder, "Add From Folder"));
+                    ClickWhenReadyAsync(page, addFromFolder, "the add-games dialog's folder button"));
 
                 // Wait for NR to finish loading (system appears marked as local).
                 //
                 // Inside the loop, because this is the step that says the unit of work SUCCEEDED —
-                // everything above it only says the buttons were pressed. Clicking "Add From Folder"
+                // everything above it only says the buttons were pressed. Clicking the folder button
                 // on a page that is about to be replaced is indistinguishable from clicking it on one
                 // that is not, right up until this wait never completes.
                 await NrUiTiming.MeasureAsync("load-gamedata/wait-local-library", () =>
@@ -165,6 +173,25 @@ public static class NrUiSetup
                         }
                         """));
 
+                // ...and for NR to close the dialog, which is how it says the import is over: the
+                // system is in the library before its catalogues are added to it, and NR closes the
+                // dialog only after awaiting all of that. It also leaves nothing over the page.
+                // Waited for rather than clicked: the close button is there throughout, and pressing
+                // it would take the dialog off an import still running.
+                await NrUiTiming.MeasureAsync("load-gamedata/wait-dialog-closed", () =>
+                    WaitForSetupConditionAsync(
+                        page,
+                        "NR finished the folder import and closed the add-games dialog",
+                        "(selector) => !document.querySelector(selector)",
+                        NrAddGamesDialog.DialogSelector,
+                        NrUiTimeouts.Condition,
+                        """
+                        () => 'pathname=' + location.pathname + ', dialogs=['
+                            + [...document.querySelectorAll('[role=dialog]')]
+                                .map(d => (d.textContent || '').replace(/\s+/g, ' ').trim().slice(0, 120))
+                                .join(' | ') + ']'
+                        """));
+
                 break;
             }
             catch (Exception ex) when (attempt < 3 && ex is TimeoutException or InvalidOperationException)
@@ -181,50 +208,6 @@ public static class NrUiSetup
                 await browser.NavigateToRouteAsync("/app/MySystems");
             }
         }
-
-        // Close the "Add More Games" popup that's still open.
-        //
-        // `IsVisibleAsync` is a SNAPSHOT, not a wait, so this is check-then-act: if the popup closes
-        // itself between the check and the click — which it does once NR finishes installing the
-        // system — the click has nothing to hit and burns Playwright's full 30s default, failing
-        // Setup outright. Bounded and tolerated instead, because "the popup already went away" is a
-        // success for this step, not a failure.
-        //
-        // Found by the widened sequential lane (force/force-remove-second,
-        // selection/selection-with-children), and only there: `bs-spec run` gives every spec its own
-        // engine, so its timing never lined up this way.
-        await NrUiTiming.MeasureAsync("load-gamedata/close-popup", async () =>
-        {
-            var closeBtn = page.Locator(".xCross").First;
-            if (await closeBtn.IsVisibleAsync())
-            {
-                try
-                {
-                    await closeBtn.ClickAsync(new() { Timeout = NrUiTimeouts.OptionalProbe });
-                }
-                catch (TimeoutException)
-                {
-                    // Closed itself between the check and the click — which is what we wanted anyway.
-                }
-
-                // Wait for it to be GONE rather than for 300ms to pass. The point of this block is
-                // that nothing overlays the page afterwards, and that is exactly "hidden".
-                //
-                // Tolerated, not asserted, for the same reason the click above is: the only thing
-                // this step owes the caller is that the popup is not in the way, and if it somehow
-                // lingers, the next interaction's own auto-waiting reports it far better than a
-                // setup-time throw would.
-                try
-                {
-                    await closeBtn.WaitForAsync(
-                        new() { State = WaitForSelectorState.Hidden, Timeout = NrUiTimeouts.OptionalProbe });
-                }
-                catch (TimeoutException)
-                {
-                    // Still there — let the next interaction speak for itself.
-                }
-            }
-        });
     }
 
     /// <summary>
@@ -361,27 +344,9 @@ public static class NrUiSetup
     }
 
     /// <summary>
-    /// The Create List dialog's force cards: one button per force the book offers, each of which
-    /// both picks that force and creates the list. NR renders them only when the book offers more
-    /// than one force; a single force gets a confirm button under <c>.newListSave</c> instead.
-    /// </summary>
-    /// <remarks>
-    /// The dialog builds all of its pickers from the same <c>.pick-list &gt; .pick-card</c> parts,
-    /// so the class alone does not say "force". The force list is the one that sits in a
-    /// <c>.section</c> of its own: the faction card of a system with a guided faction step lives
-    /// inside the name/faction block (<c>.section.boutons</c>), and the faction step's book picker
-    /// hangs its list off a bare <c>div</c>. The config steps' choice list does match, but it
-    /// replaces the name input rather than sitting beside it, and every use here also requires that
-    /// input. What a card <em>carries</em> is still read from its vnode key, never from this
-    /// selector — see the pick at the end of <see cref="CreateRosterAsync"/>.
-    /// </remarks>
-    private const string CreateListForceCards =
-        "#vueAddlist .section:not(.boutons) > .pick-list > button.pick-card";
-
-    /// <summary>
     /// Creates a new roster in NR via the Create List UI dialog.
-    /// Flow: navigates to MyLists → clicks "New" → selects catalogue → names the list → commits it
-    /// through the force card (several forces) or the confirm button (one).
+    /// Flow: navigates to MyLists → opens the dialog → chooses the faction → names the list → chooses
+    /// the force when the book offers several → creates it.
     /// </summary>
     public static async Task<string?> CreateRosterAsync(
         IPage page,
@@ -395,13 +360,8 @@ public static class NrUiSetup
         await NrUiTiming.MeasureAsync("create-roster/click-mylists", () =>
             NewRecruitBrowser.PushRouteAsync(page, "/app/MyLists"));
 
-        // Wait for the MyLists route, rather than for 500ms to pass.
-        //
-        // This one is not only about speed. The next locator is `a[href='#']` with the substring text
-        // "New" — loose enough to match a control on the page being navigated AWAY from, and
-        // `ClickAsync`'s auto-waiting cannot help with that: it protects against an element being
-        // absent, never against the wrong element being present. Gating on the route first means the
-        // click can only resolve against MyLists.
+        // Wait for the MyLists route, rather than for 500ms to pass, so the dialog is not opened on a
+        // page that a navigation still in flight is about to replace.
         await NrUiTiming.MeasureAsync("create-roster/wait-mylists-route", async () =>
         {
             await page.WaitForFunctionAsync(
@@ -411,152 +371,43 @@ public static class NrUiSetup
             await WaitForTransitionsAsync(page);
         });
 
-        // Click "New" to open Create List dialog (the nav link with href="#")
-        var newBtn = page.Locator("a[href='#']", new() { HasTextString = "New" });
         await NrUiTiming.MeasureAsync("create-roster/click-new", () =>
-            ClickWhenReadyAsync(page, newBtn, "New list button"));
+            ClickWhenReadyAsync(page, NrCreateListDialog.OpenButton(page), "the navbar's new-list link"));
+        await NrCreateListDialog.Dialog(page).WaitForAsync(
+            new() { State = WaitForSelectorState.Visible, Timeout = NrUiTimeouts.Interaction });
 
-        // Root on the AddList component, not on a bare `.box`. Six other components render
-        // `class="box"` (PopupDialog, Prompt, the supporter promo, the login form), all inside
-        // #mainContent, which PRECEDES #popups in document order — so `.box` silently picks the
-        // wrong dialog the first time one of them is on screen, and #popups can hold more than one
-        // box by design (PopupDialog sizes itself from `#popups.childElementCount + 1`). The id
-        // `vueAddlist` is AddList's own, so nothing else in the app can forge it. Inside it the
-        // faction <select> is still the first select and the name input the first text input.
-        var box = page.Locator("#vueAddlist");
+        // Choose the faction, always, rather than trusting the one the dialog opens on. NR preselects a
+        // book of its own — the only playable one, or the book of the list last edited — and in a lane
+        // that runs specs one after another in one browser, "the list last edited" is the previous
+        // spec's.
+        await NrUiTiming.MeasureAsync("create-roster/select-faction", () =>
+            SelectFactionAsync(page, preferredCatalogueName));
 
-        // Select the preferred catalogue from the Faction dropdown
-        var factionSelect = box.Locator("select").First;
-        await NrUiTiming.MeasureAsync("create-roster/select-faction", async () =>
-        {
-            if (!string.IsNullOrEmpty(preferredCatalogueName))
-            {
-                // No wait for the dialog first. `SelectOptionAsync` auto-waits until an option
-                // carrying this label exists, which is strictly STRONGER than the "the dialog has
-                // rendered and populated its <select>" that the 1000ms here was standing in for — a
-                // rendered dialog with an empty dropdown satisfies the sleep and not this. 361 of the
-                // 363 lane specs take this branch, so the sleep cost 6 minutes to assert less.
-                await factionSelect.SelectOptionAsync(new SelectOptionValue { Label = preferredCatalogueName });
-            }
-            else
-            {
-                // This branch wants "whatever the last option happens to be", so there is no label
-                // to wait for — but there is still a condition: the <select> has been POPULATED.
-                // `CountAsync` is a snapshot, and an unpopulated select reads as 0-or-1 options and
-                // silently selects NOTHING, which is a wrong roster rather than an error. Waiting
-                // for the dialog to render its options states that precisely; the 1000ms here only
-                // hoped for it.
-                //
-                // Tolerated, because a single-catalogue system legitimately offers one option and
-                // would otherwise wait out the bound for nothing.
-                try
-                {
-                    await page.WaitForFunctionAsync(
-                        """
-                        () => {
-                            const add = document.querySelector('#vueAddlist');
-                            const sel = add?.querySelector('select');
-                            return !!sel && sel.options.length > 1;
-                        }
-                        """,
-                        null,
-                        new() { Timeout = NrUiTimeouts.OptionalProbe });
-                }
-                catch (TimeoutException)
-                {
-                    // One option (or none) is a real shape here — fall through and let the count
-                    // check below decide, exactly as it did before.
-                }
-
-                // Select the last option (typically the non-library catalogue)
-                var optionCount = await factionSelect.Locator("option").CountAsync();
-                if (optionCount > 1)
-                {
-                    await factionSelect.SelectOptionAsync(new SelectOptionValue { Index = optionCount - 1 });
-                }
-            }
-        });
-
-        // Wait for NR's two outcomes instead of timing them.
+        // Wait for NR's two outcomes instead of timing them. NR renders the create button only once the
+        // chosen book has loaded, and an error instead of it when the book cannot be loaded, so the two
+        // are mutually exclusive and both positive.
         //
-        // This was a flat 1500ms — the largest number in the driver, 9 minutes across the lane — and
-        // it was defended here as an irreducible NEGATIVE gate: it gave NR a chance to render "could
-        // not be loaded" so a snapshot `IsVisibleAsync() == false` could be read as "loaded fine",
-        // with no positive condition available to wait for instead. That was wrong twice over, and
-        // it took three failed hypotheses to find out how.
+        // The create button is not enough on its own, and it never was. The book object and the form are
+        // ready long before the catalogue is PARSED, and until it is, NR builds the force from the GAME
+        // SYSTEM: this once showed as "force[0].name: expected Catalogue Detachment but got GS
+        // Detachment", in a lane that ran specs one after another through one browser and nowhere
+        // else. The parse lands as `manager.catalogueFiles[id].catalogue`, carrying the
+        // forceEntries/forces/gameSystem the roster is built from. (`manager.loadedCatalogues[id]` looks
+        // like that signal and is not: it is the shallow entry NR makes when the SYSTEM is installed, so
+        // it holds before the faction is even chosen.)
         //
-        // 1. The dialog IS positively observable. Polling `.box` every 20ms after the faction select:
-        //    loadable settles at t=25ms with a "Create List" button and no error text; an empty
-        //    catalogue settles at t=13ms with the error and NO buttons at all. NR renders the form
-        //    only on a successful load, so the outcomes are mutually exclusive and both positive.
-        //
-        // 2. But waiting only for that BROKE 12 specs, so the sleep was covering something else too.
-        //    Pinia, the component tree and the network all showed nothing moving between 50ms and
-        //    3.2s, and building the roster at t=20ms produced a byte-identical army to building it at
-        //    1500ms — on a FRESH browser. The isolated probe simply could not reproduce the lane,
-        //    which runs specs sequentially through one shared browser.
-        //
-        // 3. Reproducing that (four specs, one browser) named it in one line:
-        //       "force[0].name: expected Catalogue Detachment but got GS Detachment"
-        //    NR was building the force from the GAME SYSTEM. The book object and the dialog are ready
-        //    long before the catalogue is PARSED, and until it is, NR falls back to the game system's
-        //    force entry. A breadth-first walk of the store graph found where that lands:
-        //    `systemsStore._selectedSystem.manager.loadedCatalogues[<id>]`.
-        //
-        // So the real condition is a conjunction — the dialog is rendered AND the chosen catalogue is
-        // parsed — and the 1500ms was a guess that happened to cover both. Waiting for them is also
-        // strictly more correct than the sleep: it fixes the double duty the sleep did badly, since
-        // `nameInput.IsVisibleAsync()` below is a snapshot, and a half-rendered dialog meant the
-        // roster silently took NR's default name, which roster-name-and-metadata asserts against.
+        // `.al-loaded` is NR's own busy marker for the book it is loading; a click on the create button
+        // while it is busy is ignored, not queued.
         var outcome = await NrUiTiming.MeasureAsync("create-roster/wait-catalogue-outcome", async () =>
         {
             var handle = await page.WaitForFunctionAsync(
                 """
-                ([wantName, forceCardSelector]) => {
-                    const add = document.querySelector('#vueAddlist');
-                    if (!add) { return null; }
-                    if (/could not be loaded/i.test(add.textContent || '')) { return 'error'; }
+                ([wantName, dialogSelector, createSelector, errorSelector]) => {
+                    if (!document.querySelector(dialogSelector)) { return null; }
+                    if (document.querySelector(errorSelector)) { return 'error'; }
+                    if (!document.querySelector(createSelector)) { return null; }
+                    if (document.querySelector(dialogSelector + ' .al-loaded[aria-busy="true"]')) { return null; }
 
-                    // The dialog must be rendered far enough to carry its CREATE control, and NR
-                    // renders exactly one of two, chosen by how many forces the book offers:
-                    //   - one force: a single confirm button under `.newListSave`;
-                    //   - several: a "Game mode" list with one card per force, where clicking a
-                    //     card both chooses that force and creates the list.
-                    // Waiting for only one of them hangs every spec of the other shape until the
-                    // 30s bound, which is how a snapshot that restyled the cards first showed up.
-                    //
-                    // Both live on the `downloading === false` side of the template, so either one
-                    // positively proves the load finished. No "spinner is gone" check is needed,
-                    // and an absence check would be worse: it is false-negative prone across a
-                    // flush boundary. A book with NO forces never gets here: loadBook() reads
-                    // `this.forces[0].id` unguarded, throws, and lands as the ERROR outcome above.
-                    // "Create List" also survives as div.headTitle, which is why this gate is
-                    // structural rather than a scan for the button's text.
-                    const hasForceCards = add.querySelectorAll(forceCardSelector).length > 0;
-                    const hasConfirm = !!add.querySelector('.newListSave button');
-                    if (!hasForceCards && !hasConfirm) { return null; }
-
-                    // ...AND the form is rendered, which the force cards do NOT imply: they sit
-                    // under `v-if="selectedBook && !loadBookError && forces.length"` while the name
-                    // input sits under `v-if="lib"`. The old comment inferred one from the other
-                    // and was already wrong in v35.27, where the confirm button was outside the
-                    // form too. It matters because the fill below was a snapshot, so a missing
-                    // input silently took NR's default name — what roster-name-and-metadata
-                    // asserts against. Safe to require: systemsStore initialises
-                    // `library: {index:{},array:[]}`, so `lib` is never falsy once mounted.
-                    if (!add.querySelector('input[pattern=".{3,}"]')) { return null; }
-
-                    // ...AND the chosen catalogue must actually be PARSED, which is a separate event.
-                    //
-                    // `manager.loadedCatalogues[id]` is NOT that signal, though it looks like it:
-                    // it is the shallow entry NR creates when the SYSTEM is installed, so it is
-                    // already true before the faction is even chosen. Waiting on it is vacuous, and
-                    // measurably so — it changed nothing.
-                    //
-                    // The parse lands as `manager.catalogueFiles[id].catalogue`, carrying the
-                    // forceEntries/forces/gameSystem the roster is built from, and the shallow entry
-                    // is REMOVED in the same tick. Until it arrives NR builds the force from the game
-                    // system instead of the catalogue.
                     const pinia = document.querySelector('#__nuxt')
                         ?.__vue_app__?.config?.globalProperties?.$pinia;
                     const files = pinia?._s?.get('systemsStore')?._selectedSystem?.manager?.catalogueFiles;
@@ -575,7 +426,13 @@ public static class NrUiSetup
                     return 'ready';
                 }
                 """,
-                new object?[] { preferredCatalogueName, CreateListForceCards },
+                new object?[]
+                {
+                    preferredCatalogueName,
+                    NrCreateListDialog.DialogSelector,
+                    NrCreateListDialog.CreateButtonSelector,
+                    NrCreateListDialog.BookErrorSelector,
+                },
                 new() { Timeout = NrUiTimeouts.Condition });
             return await handle.JsonValueAsync<string>();
         });
@@ -583,21 +440,16 @@ public static class NrUiSetup
         // NR refuses to build a list from a catalogue it cannot load. Report the observation and the
         // causes actually known, rather than asserting one that was never checked.
         //
-        // This used to read "NR does not support creating rosters from library catalogues", which was
-        // a guess and, for every spec that hits it, wrong: measured across 56 roster specs, all five
-        // failures here were specs whose catalogue is EMPTY, and not one of them declares `library`.
-        //
-        // The criterion first recorded here was "empty catalogue AND empty game system", on the
-        // strength of gamesystem/gamesystem-root-selectionentry passing with an empty catalogue. That
-        // is too loose, and the wider lane disproved it: ordering/ordering-nested-forces HAS game
-        // system content (nested forceEntries) and still fails. The threshold is at least one
-        // SELECTABLE entry — selectionEntries or entryLinks — anywhere NR can reach; force and
-        // category entries do not count. force/force-with-categories confirms it from the other side:
-        // categoryEntries plus forceEntries, and it fails.
+        // Measured across 56 roster specs: every failure here was a spec whose catalogue is EMPTY, and
+        // not one of them declares `library`. The threshold is at least one SELECTABLE entry —
+        // selectionEntries or entryLinks — anywhere NR can reach; force and category entries do not
+        // count (ordering/ordering-nested-forces and force/force-with-categories both have those, and
+        // both fail). A book with no forces fails here too: NR's book loader reads the first force's id
+        // unguarded and lands in its own error branch.
         if (outcome == "error")
         {
             throw new InvalidOperationException(
-                $"Create List dialog shows 'could not be loaded' for catalogue '{preferredCatalogueName}'. " +
+                $"Create List dialog could not load catalogue '{preferredCatalogueName}'. " +
                 "NR's Create List dialog needs a catalogue with loadable content: this is what an empty " +
                 "catalogue looks like (no selectionEntries/entryLinks/etc., and none in the gameSystem " +
                 "either), and it is also what a library catalogue looks like. The store-direct " +
@@ -605,209 +457,25 @@ public static class NrUiSetup
                 "spec failing only here is an NR-UI limitation, not a data error.");
         }
 
-        // The force choice used to happen HERE, and it cannot any more: it moved below the catalogue
-        // settle and the name fill, because it is now the same action as creating.
-        //
-        // NR used to render a FORCE dropdown next to the faction one, and each option carried the
-        // force ENTRY ID as its bound value — Vue stashes a non-string v-model value on the element
-        // as `_value`, so the control identified itself by what it CARRIED rather than by position
-        // or label. That select is gone. Each force is now a card (CreateListForceCards), and
-        // `pickForce(force)` sets `selectedForceId` and then awaits `addNewList()`. There is nothing
-        // left to pre-select: choosing and committing are one click, which must land AFTER the
-        // settle below and after the name fill, or the list is built from a half-parsed catalogue
-        // and under NR's default name. See the pick at the end of this method.
-        //
-        // One correction while this is being rewritten, so it stops being repeated: the old comment
-        // justified matching by id with "names are ambiguous by design here
-        // (force-multi-catalogue-two-forces has two Patrol forces)". That is not true. That spec
-        // declares ONE forceEntry and adds it twice from two catalogues — two forces in the ROSTER,
-        // one card in the dialog. A sweep of all 492 spec files found zero forceEntryLinks, zero
-        // sortIndex, and no dialog anywhere that renders two same-named sibling force entries.
-        // Matching by id is still right, but the reason is that this driver HOLDS an entry id and
-        // never a name — not that the corpus is ambiguous.
-
         // Let NR finish parsing the catalogue BEFORE the list is created.
         //
         // Position matters more than duration here, which cost a lane run to learn: the same wait
         // placed AFTER creation left 63 specs failing, because a list built from a half-parsed
-        // catalogue is wired to incomplete data and no later waiting repairs it. The '+' clicks that
-        // then get discarded are a symptom of the roster, not of the click.
-        //
-        // This replaces a flat 1500ms and costs about the same — measured avg 1467ms — because the
-        // 1500ms was never padding: it is how long NR's parse actually takes. That is the honest
-        // answer to "why is this lane slow here", and it is worth stating plainly so nobody spends
-        // another day trying to tune it away. The condition still earns its place over the constant:
-        // it adapts when the parse is quick, and it does not under-wait the specs that need longer,
-        // which the constant did (measured max 3380ms, more than twice the old sleep).
+        // catalogue is wired to incomplete data and no later waiting repairs it. On 37.6 it cost about
+        // 1.5s, because that is how long NR's parse took; on 39.17 the outcome wait above already
+        // waits for the parse, so this one finds every book processed and returns at once.
         await WaitForCatalogueWorkSettledAsync(page);
 
-        // Set list name. Unconditional now, not a snapshot `IsVisibleAsync()`: the readiness wait
-        // above conjoins this input, so a missing one is a bug to surface rather than a branch to
-        // take. It also has to happen BEFORE the click below, which is no longer merely tidy — the
-        // click creates the list, and `addNewList()` reads `this.listName || "Unnamed list"`. The
-        // fill is enough to commit it: the binding is plain vModelText with no modifiers, so it
-        // listens on `input` and assigns synchronously inside the dispatch, with no flush needed.
+        // Set the list name BEFORE creating: NR builds the list under `listName || "Unnamed list"` at the
+        // moment of the click. The fill is enough to commit it — the field updates its model on `input`.
         await NrUiTiming.MeasureAsync("create-roster/fill-name", () =>
-            box.Locator("input[type='text'], input:not([type])").First.FillAsync(rosterName));
+            NrCreateListDialog.NameInput(page).FillAsync(rosterName));
 
-        // Commit the list, through whichever of its two create controls NR rendered.
-        //
-        //   - One force on offer: the confirm button under `.newListSave`. It calls
-        //     `pickForce(null)`, and NR builds the list from `selectedForce || forces[0]` — the only
-        //     force there is. Nothing to resolve.
-        //   - Several: one card per force (CreateListForceCards). `pickForce(force)` sets
-        //     `selectedForceId` and awaits `addNewList()`, so the click both chooses and commits.
-        //
-        // NR moved the line between those two shapes once already — the confirm button used to be
-        // reserved for a book with NO forces, and every one-force book got a lone card — so this
-        // reads which one is on screen rather than predicting it from the spec.
-        //
-        // The question the old force <select> answered by reading `option._value` — given an entry
-        // id, WHICH card do I drive — has no DOM answer any more: the cards carry the id only as
-        // their vnode `key`, which is never written to the DOM, and this build ships no devtools
-        // hooks (`__vnode` and `__vueParentComponent` are absent from the bundle), so there is no
-        // route UP from the element. The route down still exists: the renderer sets
-        // `container._vnode`, and #__nuxt is the container.
-        //
-        // Resolution and click are ONE synchronous evaluate with no `await` between them. Vue's
-        // scheduler is a microtask, so any await — or any CDP round trip — is a flush opportunity,
-        // and a card resolved in one task can be detached by the next. A detached card still holds
-        // its listener and would call `pickForce` with the previous render's force: a silently wrong
-        // roster, which is the exact failure class the old comment here existed to prevent.
-        //
-        // The ladder is deliberately ordered cheapest-and-safest first:
-        //   1. the confirm button, or a lone card -> click it. Nothing to resolve: NR offers one
-        //      force, and a requested force that is not the one on offer is the caller's to add
-        //      afterwards (AddForceCoreAsync compares the entry id NR built). Most lane specs
-        //      declare a single force and land here, so a defect in the walk below cannot take out
-        //      the lane.
-        //   2. no force asked for -> the first card, i.e. `forces[0]`, which is also NR's own
-        //      `selectedForceId` unless the system names a `defaultForce`.
-        //   3. vnode `key` per card -> an exact element-to-entry-id map, free of order assumptions.
-        //   4. the AddList instance's own `forces` array, cross-checked against the rendered names.
-        //   5. otherwise throw. Clicking a guessed card builds a wrong roster at a distance.
-        await NrUiTiming.MeasureAsync("create-roster/click-create", async () =>
-        {
-            var pick = await page.EvaluateAsync<string[]>(
-                """
-                ([wantEntryId, forceCardSelector]) => {
-                    const add = document.querySelector('#vueAddlist');
-                    if (!add) { return ['no-dialog', '']; }
+        await NrUiTiming.MeasureAsync("create-roster/choose-force", () =>
+            ChooseForceAsync(page, preferredForceEntryId, preferredCatalogueName));
 
-                    const cards = [...add.querySelectorAll(forceCardSelector)];
-                    const names = cards.map(
-                        c => (c.querySelector('.pick-name')?.textContent || '').trim());
-
-                    // Guarded in the same task as the read: a disabled button receives no click
-                    // events at all, so without this a lost race is a mute 30s wait-army timeout.
-                    const fire = (el, mode, detail) => {
-                        if (!el || !el.isConnected) { return ['stale', detail]; }
-                        if (el.disabled) { return ['busy', detail]; }
-                        el.click();
-                        return [mode, detail];
-                    };
-
-                    if (cards.length === 0) {
-                        // One force on offer: NR's confirm button, which builds that force.
-                        const save = add.querySelector('.newListSave button');
-                        return save ? fire(save, 'confirm-button', '') : ['no-control', ''];
-                    }
-
-                    if (cards.length === 1) {
-                        return fire(cards[0], 'sole-card', names[0]);
-                    }
-
-                    if (!wantEntryId) {
-                        return fire(cards[0], 'first-card', names[0]);
-                    }
-
-                    // Walk DOWN from the container's root vnode. Only element vnodes own their el;
-                    // a component vnode shares its subtree's el and would shadow it with the wrong
-                    // key. Teleport keeps its children in `vnode.children`, which is how this
-                    // reaches a dialog that lives under #popups.
-                    const nuxt = document.querySelector('#__nuxt');
-                    const want = new Set(cards);
-                    const keyOf = new Map();
-                    const seen = new Set();
-                    const stack = nuxt && nuxt._vnode ? [nuxt._vnode] : [];
-                    let addList = null;
-                    let budget = 200000;
-                    while (stack.length && budget-- > 0) {
-                        const v = stack.pop();
-                        if (!v || typeof v !== 'object' || seen.has(v)) { continue; }
-                        seen.add(v);
-                        if (!v.component && v.el && want.has(v.el)) { keyOf.set(v.el, v.key); }
-                        if (v.component) {
-                            if (v.component.type && v.component.type.name === 'AddList') {
-                                addList = v.component;
-                            }
-                            stack.push(v.component.subTree);
-                        }
-                        if (v.suspense) {
-                            stack.push(v.suspense.activeBranch, v.suspense.pendingBranch);
-                        }
-                        if (Array.isArray(v.children)) {
-                            for (const c of v.children) {
-                                if (c && typeof c === 'object') { stack.push(c); }
-                            }
-                        }
-                    }
-                    const proxy = addList && addList.proxy;
-
-                    // All-or-nothing: a partial map falls through rather than indexing on a guess.
-                    if (keyOf.size === cards.length) {
-                        const ids = cards.map(el => keyOf.get(el));
-                        if (ids.every(id => typeof id === 'string' && id.length)) {
-                            const at = ids.indexOf(wantEntryId);
-                            if (at >= 0) { return fire(cards[at], 'vnode-key', ids[at]); }
-                            // Not offered. getForces() drops forces whose categories are all empty,
-                            // so this is legitimate. Defer to NR's own current choice, which is what
-                            // the old dropdown's silent default produced — not to a position we
-                            // computed.
-                            const nrAt = proxy ? ids.indexOf(proxy.selectedForceId) : -1;
-                            if (nrAt >= 0) { return fire(cards[nrAt], 'nr-default', ids[nrAt]); }
-                            return ['unresolved', ids.join(',')];
-                        }
-                    }
-
-                    // Fallback: the array the cards were rendered from, read straight off the
-                    // component rather than rebuilt from the store (no await, and no second guess at
-                    // NR's `engine === "bs"` hidden filter). Trust it only if it still describes
-                    // what is on screen.
-                    if (proxy && proxy.downloading === false) {
-                        let forces = [];
-                        try { forces = proxy.forces || []; } catch (e) { forces = []; }
-                        if (forces.length === cards.length
-                            && forces.every((f, i) => (f.name || '') === names[i])) {
-                            const at = forces.findIndex(f => f.id === wantEntryId);
-                            if (at >= 0) { return fire(cards[at], 'instance-forces', forces[at].id); }
-                            const nrAt = forces.findIndex(f => f.id === proxy.selectedForceId);
-                            if (nrAt >= 0) { return fire(cards[nrAt], 'nr-default', forces[nrAt].id); }
-                        }
-                    }
-
-                    return ['unresolved', names.join(' | ')];
-                }
-                """,
-                new object[] { preferredForceEntryId ?? "", CreateListForceCards });
-
-            var mode = pick.Length > 0 ? pick[0] : "no-result";
-            if (mode is "vnode-key" or "instance-forces" or "sole-card" or "first-card"
-                or "nr-default" or "confirm-button")
-            {
-                return;
-            }
-
-            // Name the mechanism that gave up. Every alternative here — clicking the first card, or
-            // letting the wait-army gate below time out — reports something other than what actually
-            // happened.
-            throw new InvalidOperationException(
-                $"NR Create List: could not commit force entry '{preferredForceEntryId}' " +
-                $"(catalogue '{preferredCatalogueName}'). Card picker reported '{mode}'" +
-                (pick.Length > 1 && pick[1].Length > 0 ? $": {pick[1]}" : "") + ". " +
-                "The force card IS the create button, so this is a roster that was never created, " +
-                "not a force that was mis-picked.");
-        });
+        await NrUiTiming.MeasureAsync("create-roster/click-create", () =>
+            ClickWhenReadyAsync(page, NrCreateListDialog.CreateButton(page), "the Create List dialog's create button"));
 
         // Wait for NR to actually build the list, rather than guessing how long that takes.
         //
@@ -833,22 +501,21 @@ public static class NrUiSetup
             null,
             new() { Timeout = NrUiTimeouts.Condition }));
 
-        // After creation, set up __bsspec for state reading
         // ...and wait for the dialog to go away, which is a separate event from the list existing.
         //
-        // `addNewList` awaits `$listStore.addList(...)` and only then emits `added` and `close`, so
-        // the wait above can be satisfied while the dialog is still mounted. That is not harmless:
-        // the dialog sits in the popup layer over the editor, and it once carried a `div.forces` of
-        // its own, which AddForceByNameAsync's snapshot `page.Locator(".forces").First
-        // .IsVisibleAsync()` took for the add-force panel — skipping the "Add Force" click and
-        // failing later as "Force 'X' not found in the forces panel", which names the wrong cause.
-        // Cheaper to close the window here than to teach every downstream selector about the popup
-        // layer.
+        // NR awaits `$listStore.addList(...)` and only then closes the dialog, so the wait above can be
+        // satisfied while the dialog is still mounted. That is not harmless: the dialog sits in the
+        // popup layer over the editor, and a dialog of this kind once carried a `div.forces` of its own,
+        // which AddForceByNameAsync's snapshot `page.Locator(".forces").First.IsVisibleAsync()` took
+        // for the add-force panel — skipping the "Add Force" click and failing later as "Force 'X' not
+        // found in the forces panel", which names the wrong cause. Cheaper to close the window here than
+        // to teach every downstream selector about the popup layer.
         await NrUiTiming.MeasureAsync("create-roster/wait-dialog-closed", () =>
             page.WaitForSelectorAsync(
-                "#vueAddlist",
+                NrCreateListDialog.DialogSelector,
                 new() { State = WaitForSelectorState.Detached, Timeout = NrUiTimeouts.Interaction }));
 
+        // After creation, set up __bsspec for state reading.
         var listKey = await NrUiTiming.MeasureAsync("create-roster/eval-bsspec", () => page.EvaluateAsync<string?>("""
             () => {
                 try {
@@ -878,6 +545,154 @@ public static class NrUiSetup
         // §5), because awaiting it means naming a route NR is free to move, to remove a race the
         // guard there already absorbs.
         return listKey;
+    }
+
+    /// <summary>
+    /// Chooses the faction in the open Create List dialog: the book named <paramref name="bookName"/>,
+    /// or the last one on offer when none is named (typically the non-library catalogue).
+    /// </summary>
+    /// <remarks>
+    /// By the option's whole name, which is the book's name as the spec wrote it: the field shows a
+    /// shortened form of it, and the picker groups books under their common prefix, so neither the
+    /// visible text nor the position says which book an option is.
+    /// </remarks>
+    private static async Task SelectFactionAsync(IPage page, string? bookName)
+    {
+        await ClickWhenReadyAsync(page, NrCreateListDialog.FactionField(page), "the Create List dialog's faction field");
+
+        var option = bookName is null
+            ? NrCreateListDialog.FactionOptions(page).Last
+            : NrCreateListDialog.FactionOption(page, bookName);
+        try
+        {
+            await option.ClickAsync(new() { Timeout = NrUiTimeouts.Interaction });
+        }
+        catch (TimeoutException)
+        {
+            var offered = await NrCreateListDialog.FactionOptions(page).EvaluateAllAsync<string[]>(
+                "els => els.map(e => e.getAttribute('aria-label') || (e.textContent || '').trim())");
+            throw new InvalidOperationException(
+                $"NR Create List: the faction picker offers no book named '{bookName ?? "(any)"}'. "
+                + $"Offered: [{string.Join(", ", offered)}].");
+        }
+
+        // The picker closes itself on a choice; wait for that, so nothing of it lies over the dialog.
+        await NrCreateListDialog.FactionOptions(page).First.WaitForAsync(
+            new() { State = WaitForSelectorState.Detached, Timeout = NrUiTimeouts.Interaction });
+    }
+
+    /// <summary>
+    /// Chooses the force the list is created with, when the book offers more than one and a force was
+    /// asked for. A requested force that is not on offer leaves NR's own choice standing: the caller
+    /// compares the force NR built with the one it asked for, and adds that one afterwards.
+    /// </summary>
+    /// <remarks>
+    /// <para>
+    /// The choice is a set of buttons, one per force, and they carry the force's NAME — the id this
+    /// driver holds is on the component, not in the DOM, and the build ships no devtools hooks to go up
+    /// from an element to its component. So the AddList component is found by walking DOWN from the
+    /// container's root vnode, and its <c>forces</c> — the array the buttons are rendered from, in order
+    /// — answers which button is the force asked for, provided it still describes what is on screen.
+    /// </para>
+    /// <para>
+    /// Choosing no longer creates the list, so the choice is made with a real click and then checked:
+    /// NR's own <c>selectedForceId</c> must name the force asked for before the create button is
+    /// pressed. Clicking a guessed button builds a wrong roster at a distance, so anything this cannot
+    /// resolve throws instead.
+    /// </para>
+    /// </remarks>
+    private static async Task ChooseForceAsync(IPage page, string? wantEntryId, string? catalogueName)
+    {
+        var buttons = page.Locator(NrCreateListDialog.ForceChoiceSelector);
+        if (wantEntryId is null || await buttons.CountAsync() == 0)
+        {
+            // No force asked for, or one on offer (NR then offers no choice and builds that one).
+            return;
+        }
+
+        var before = await ReadForceChoiceAsync(page);
+        if (before.Index is null)
+        {
+            if (before.Mode == "not-offered")
+            {
+                return;
+            }
+
+            throw new InvalidOperationException(
+                $"NR Create List: could not tell which force button is force entry '{wantEntryId}' "
+                + $"(catalogue '{catalogueName}'): {before.Mode} — {before.Detail}.");
+        }
+
+        await buttons.Nth(before.Index.Value).ClickAsync(new() { Timeout = NrUiTimeouts.Interaction });
+
+        var after = await ReadForceChoiceAsync(page);
+        if (after.Selected != wantEntryId)
+        {
+            throw new InvalidOperationException(
+                $"NR Create List: clicked the button for force entry '{wantEntryId}' (catalogue "
+                + $"'{catalogueName}'), and NR's choice is '{after.Selected}'. The list was not created.");
+        }
+
+        async Task<(int? Index, string Mode, string Detail, string? Selected)> ReadForceChoiceAsync(IPage p)
+        {
+            var r = await p.EvaluateAsync<string[]>(
+                """
+                ([wantEntryId, buttonSelector]) => {
+                    const buttons = [...document.querySelectorAll(buttonSelector)];
+                    const names = buttons.map(b => (b.querySelector('.al-cell-name')?.textContent || '').trim());
+
+                    // Walk DOWN from the container's root vnode. Teleport keeps its children in
+                    // `vnode.children`, which is how this reaches a dialog in the popup layer.
+                    const nuxt = document.querySelector('#__nuxt');
+                    const seen = new Set();
+                    const stack = nuxt && nuxt._vnode ? [nuxt._vnode] : [];
+                    let addList = null;
+                    let budget = 200000;
+                    while (stack.length && budget-- > 0 && !addList) {
+                        const v = stack.pop();
+                        if (!v || typeof v !== 'object' || seen.has(v)) { continue; }
+                        seen.add(v);
+                        if (v.component) {
+                            if (v.component.type && v.component.type.name === 'AddList') {
+                                addList = v.component;
+                                break;
+                            }
+                            stack.push(v.component.subTree);
+                        }
+                        if (v.suspense) {
+                            stack.push(v.suspense.activeBranch, v.suspense.pendingBranch);
+                        }
+                        if (Array.isArray(v.children)) {
+                            for (const c of v.children) {
+                                if (c && typeof c === 'object') { stack.push(c); }
+                            }
+                        }
+                    }
+                    const proxy = addList && addList.proxy;
+                    if (!proxy) { return ['no-component', names.join(' | '), '']; }
+
+                    let forces = [];
+                    try { forces = proxy.forces || []; } catch (e) { forces = []; }
+                    const selected = String(proxy.selectedForceId ?? '');
+                    if (forces.length !== buttons.length
+                        || !forces.every((f, i) => (f.name || '').trim() === names[i])) {
+                        return ['mismatch', 'buttons [' + names.join(' | ') + '], forces ['
+                            + forces.map(f => f.name).join(' | ') + ']', selected];
+                    }
+                    const at = forces.findIndex(f => f.id === wantEntryId);
+                    if (at < 0) { return ['not-offered', forces.map(f => f.id).join(', '), selected]; }
+                    return ['index', String(at), selected];
+                }
+                """,
+                new object[] { wantEntryId, NrCreateListDialog.ForceChoiceSelector });
+
+            var mode = r.Length > 0 ? r[0] : "no-result";
+            var detail = r.Length > 1 ? r[1] : "";
+            var selected = r.Length > 2 && r[2].Length > 0 ? r[2] : null;
+            return mode == "index"
+                ? (int.Parse(detail, System.Globalization.CultureInfo.InvariantCulture), mode, detail, selected)
+                : (null, mode, detail, selected);
+        }
     }
 
     /// <summary>
@@ -980,6 +795,18 @@ public static class NrUiSetup
             "click", eventInit: null, options: new() { Timeout = NrUiTimeouts.Interaction });
     }
 
+    /// <summary>
+    /// Waits for the page's running animations to finish, so a click does not land on a moving target.
+    /// </summary>
+    /// <remarks>
+    /// Only animations on the document's clock count. New Recruit 39.17 gives its main scroll
+    /// container three scroll-driven animations (<c>scroll-fade-vars</c>, <c>scroll-line-top</c>,
+    /// <c>scroll-line-btm</c>, on a <c>ScrollTimeline</c>). Such an animation follows the scroll
+    /// position, not time: it reports <c>running</c> for as long as the page exists and never
+    /// finishes. Counting them turned this wait into a flat 5s every time it ran, four times per
+    /// roster, which was 20 of the 24s each spec took on the first 39.17 lane. Infinite animations
+    /// are left out for the same reason.
+    /// </remarks>
     private static async Task WaitForTransitionsAsync(IPage page, int timeoutMs = 5_000)
     {
         try
@@ -990,6 +817,7 @@ public static class NrUiSetup
                     if (!document.getAnimations) { return true; }
                     return !document.getAnimations().some(a => {
                         if (a.playState !== 'running') { return false; }
+                        if (a.timeline !== document.timeline) { return false; }
                         const t = a.effect && a.effect.getComputedTiming
                             ? a.effect.getComputedTiming() : null;
                         return !t || t.iterations !== Infinity;
@@ -1020,14 +848,24 @@ public static class NrUiSetup
     /// not delayed, discarded, with a 10s wait proving it.
     /// </para>
     /// <para>
-    /// `manager.loadedCatalogues` draining to empty is the observable end of that work. It was found
-    /// by snapshotting the whole store graph at the race and again 1500ms later, in the sequential
-    /// context where the failure lives: of ~98,000 facts it was the only one that moved.
+    /// Up to New Recruit 37.6, `manager.loadedCatalogues` draining to empty was the observable end of
+    /// that work. It was found by snapshotting the whole store graph at the race and again 1500ms
+    /// later, in the sequential context where the failure lives: of ~98,000 facts it was the only one
+    /// that moved.
     /// </para>
     /// <para>
-    /// Bounded and TOLERATED, because draining is not universal — some specs never populate
-    /// `loadedCatalogues` at all, and for those there is nothing to wait for. A hard wait would hang
-    /// them; this costs them the bound and costs everyone else milliseconds.
+    /// The drain was a side effect, not the meaning. `loadedCatalogues` is NR's cache of processed
+    /// books, emptied only by `unloadAll()`, which 37.6's create flow happened to call and 39.17's
+    /// does not: 39.17 keeps the game system and the catalogue there, so "empty" never came and this
+    /// wait cost its full bound on every spec. What the cache does say, in both versions, is whether
+    /// each book is processed: a book's `process()` sets `loaded` and `init()` sets `initialized`, in
+    /// one synchronous run, so a book with both set is done. "Every cached book is processed" is
+    /// true of an empty cache too, which keeps the 37.6 meaning.
+    /// </para>
+    /// <para>
+    /// Bounded and TOLERATED, because not every spec populates `loadedCatalogues` the same way, and a
+    /// hard wait would hang one that never does; this costs such a spec the bound and everyone else
+    /// milliseconds.
     /// </para>
     /// </remarks>
     public static Task WaitForCatalogueWorkSettledAsync(IPage page, int timeoutMs = 2_500)
@@ -1042,7 +880,8 @@ public static class NrUiSetup
                             ?.__vue_app__?.config?.globalProperties?.$pinia;
                         const mgr = pinia?._s?.get('systemsStore')?._selectedSystem?.manager;
                         if (!mgr) { return true; }
-                        return Object.keys(mgr.loadedCatalogues || {}).length === 0;
+                        return Object.values(mgr.loadedCatalogues || {}).every(c =>
+                            c.initialized === true && (!('loaded' in c) || c.loaded === true));
                     }
                     """,
                     null,
@@ -1050,7 +889,7 @@ public static class NrUiSetup
             }
             catch (TimeoutException)
             {
-                // Never drained — nothing was pending. Proceed.
+                // Never settled within the bound. Proceed.
             }
         });
 

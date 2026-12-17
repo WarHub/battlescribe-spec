@@ -91,12 +91,14 @@ The tool:
   its book, builds a roster and adds it to the lists store — the adapter's own setup sequence
   (see below)
 - **Walks every route the drivers push** — `/app/MySystems`, `/app/MyLists`,
-  `/app/Lists/{listKey}` — each of which is its own lazily-imported component, plus the Add More
-  Games and Create List dialogs
+  `/app/Lists/{listKey}` — each of which is its own lazily-imported component
+- **Opens the dialogs the roster UI driver works through** — My Systems' add-games dialog
+  (`NrAddGamesDialog`) and My Lists' Create List dialog with its faction picker
+  (`NrCreateListDialog`) — using the driver's own selectors
 - Captures all network traffic
 - Post-processes: keeps an allowlist of required domains (`newrecruit.eu`, `raw.githubusercontent.com`, Google Fonts), strips everything else, deduplicates requests
-- **Replays the finished HAR offline and re-runs that setup sequence**, refusing to write
-  `metadata.json` if the snapshot cannot serve it
+- **Replays the finished HAR offline and re-runs that setup sequence and the dialog walk**,
+  refusing to write `metadata.json` if the snapshot cannot serve them
 - Extracts the NR `clientVersion` from `__NUXT_CONFIG__`
 - Computes and prints the SHA256 hash of the HAR file
 - Writes `newrecruit.har` and `metadata.json`
@@ -136,6 +138,17 @@ been loaded and selected correctly moments earlier.
 
 So the recorder walks the whole list of routes the drivers push and the verification re-walks it,
 rather than each being extended whenever a particular route is missed.
+
+### Why the recorder opens the driver's dialogs
+
+Routes are not the only lazy imports. NR 39.17's dialogs are built from components whose parts load
+on first open — the Create List dialog's faction picker is a popover whose content is a chunk of its
+own. The first 39.17 snapshot was recorded by a recorder that clicked the previous UI's controls by
+their wording; on the new page none of them existed, those hops were skipped, and the popover's
+chunk never entered the recording. Replayed, the picker simply never opened. The recorder now opens
+each dialog through the same selectors the driver uses (`NrAddGamesDialog`, `NrCreateListDialog`),
+and the verification opens them again from the finished HAR, so a control the driver cannot reach
+on replay fails the recording rather than the lane.
 
 ### Publishing a Snapshot
 
