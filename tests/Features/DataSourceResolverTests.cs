@@ -99,6 +99,51 @@ public sealed class DataSourceResolverTests
     }
 
     /// <summary>
+    /// <b>Nothing is cloned from the deleted BSData organisation.</b> Anyone may register its name again
+    /// from about 2027-02-11, and a clone would then fetch the new owner's data. The "remote" here is a
+    /// local directory that holds a cloneable <c>BSData/wh40k-10e</c> and <c>Org/Public</c>: the second
+    /// clones, so only the organisation stops the first, whatever its case.
+    /// </summary>
+    [Theory]
+    [InlineData("github:BSData/wh40k-10e@v1.0.0")]
+    [InlineData("github:bsdata/wh40k-10e@v1.0.0")]
+    public void Resolve_AGithubSourceInTheDeletedBSDataOrganisation_IsNotCloned(string source)
+    {
+        using var cache = new TempDirectory();
+        using var remotes = new TempDirectory();
+        MakeCloneableRepository(Path.Combine(remotes.Path, "Org", "Public.git"));
+        MakeCloneableRepository(Path.Combine(remotes.Path, DataSourceUri.Parse(source).Org, "wh40k-10e.git"));
+        var resolver = new DataSourceResolver(cache.Path, remotes.Path + Path.DirectorySeparatorChar);
+
+        Assert.True(Directory.Exists(resolver.Resolve("github:Org/Public@v1.0.0")), "the same remote clones for any other organisation");
+        var ex = Assert.Throws<DataSourceUnavailableException>(() => resolver.Resolve(source));
+
+        var cachePath = Path.Combine(cache.Path, "github", DataSourceUri.Parse(source).Org, "wh40k-10e", "v1.0.0");
+        Assert.Contains($"'{source}'", ex.Message, StringComparison.Ordinal);
+        Assert.Contains(cachePath, ex.Message, StringComparison.Ordinal);
+        Assert.Contains("deleted", ex.Message, StringComparison.Ordinal);
+        Assert.Contains("BSSPEC_DATASOURCE_CACHE_DIR", ex.Message, StringComparison.Ordinal);
+        Assert.False(Directory.Exists(cachePath), "nothing may be fetched into the cache");
+    }
+
+    /// <summary>
+    /// <b>A copy of a BSData tree already in the cache is still used.</b> muster seeds the cache from a data
+    /// repository's own checkout under the name its fixtures use, and nothing is fetched for it.
+    /// </summary>
+    [Fact]
+    public void Resolve_ACachedCopyOfABSDataSource_IsUsed()
+    {
+        using var cache = new TempDirectory();
+        using var noRemotes = new TempDirectory();
+        var cachePath = Path.Combine(cache.Path, "github", "BSData", "wh40k-11e", "main");
+        Directory.CreateDirectory(cachePath);
+        File.WriteAllText(Path.Combine(cachePath, "Warhammer 40,000.gst"), "<gst />");
+        var resolver = new DataSourceResolver(cache.Path, noRemotes.Path + Path.DirectorySeparatorChar);
+
+        Assert.Equal(cachePath, resolver.Resolve("github:BSData/wh40k-11e@main"));
+    }
+
+    /// <summary>
     /// <b>The runner names a missing source, and still fails.</b> <see cref="SpecResult.MissingDataSource"/>
     /// is what the lanes read to skip such a spec on a contributor's machine and fail it under CI; a caller
     /// that does not read it must still see a failure, never a pass.
@@ -145,6 +190,39 @@ public sealed class DataSourceResolverTests
         => Assert.Equal(isCi, DataSourcePolicy.IsCi(value));
 
     private const string PrivateSource = "github:Org/Private@v1.0.0";
+
+    /// <summary>A local repository with one commit, tagged <c>v1.0.0</c>, that a clone can read as a remote.</summary>
+    private static void MakeCloneableRepository(string path)
+    {
+        Directory.CreateDirectory(path);
+        File.WriteAllText(Path.Combine(path, "System.gst"), "<gst />");
+        Git(path, "init", "--quiet");
+        Git(path, "add", "System.gst");
+        Git(path, "-c", "user.name=test", "-c", "user.email=test@example.invalid", "commit", "--quiet", "-m", "data");
+        Git(path, "tag", "v1.0.0");
+    }
+
+    private static void Git(string workingDirectory, params string[] arguments)
+    {
+        var startInfo = new System.Diagnostics.ProcessStartInfo("git")
+        {
+            WorkingDirectory = workingDirectory,
+            RedirectStandardOutput = true,
+            RedirectStandardError = true,
+            UseShellExecute = false,
+            CreateNoWindow = true,
+        };
+        foreach (var argument in arguments)
+        {
+            startInfo.ArgumentList.Add(argument);
+        }
+
+        using var process = System.Diagnostics.Process.Start(startInfo)!;
+        var stdErr = process.StandardError.ReadToEndAsync();
+        process.StandardOutput.ReadToEnd();
+        process.WaitForExit();
+        Assert.True(process.ExitCode == 0, $"git {string.Join(' ', arguments)} failed: {stdErr.Result}");
+    }
 
     private static Roster.SpecFile SpecWith(string dataSource) => new()
     {
@@ -221,6 +299,12 @@ public sealed class DataSourceResolverTests
         {
             if (Directory.Exists(Path))
             {
+                // git writes its objects read-only, and Windows will not delete a read-only file.
+                foreach (var file in Directory.EnumerateFiles(Path, "*", SearchOption.AllDirectories))
+                {
+                    File.SetAttributes(file, FileAttributes.Normal);
+                }
+
                 Directory.Delete(Path, recursive: true);
             }
         }

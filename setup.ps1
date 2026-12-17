@@ -431,15 +431,23 @@ if ($SkipDataSources) {
             } else {
                 "-LinkFrom never downloads, and $LinkFrom has no copy to link"
             }
+        } elseif ($ds.Org -eq 'BSData') {
+            # Never fetched (-eq ignores case): the organisation was deleted on 2026-11-13, and anyone may
+            # register its name again from about 2027-02-11, so a clone could fetch the new owner's data.
+            # DataSourceResolver refuses it too; a copy put at the destination by hand is still used.
+            "the BSData organisation on GitHub was deleted on 2026-11-13 and its name can be registered by anyone, so it is never fetched"
         } else {
             Save-DataSource -Org $ds.Org -Repo $ds.Repo -Ref $ds.Ref -Destination $dsDest
         }
         if (-not $why) { continue }
 
+        $retired = $ds.Org -eq 'BSData'
         if ($env:CI -eq 'true') {
+            $remedy = if ($retired) { 'Name a source you trust in those specs instead' } else {
+                "Give the setup action's token read access to $($ds.Org)/$($ds.Repo) (its ``repositories`` in .github/actions/setup/action.yml)"
+            }
             throw "[$dsName] could not be fetched: $why. Under CI (CI=true) every data source the specs name " +
-                "must be fetched here — the specs that name it would otherwise fail. Give the setup action's " +
-                "token read access to $($ds.Org)/$($ds.Repo) (its ``repositories`` in .github/actions/setup/action.yml), " +
+                "must be fetched here — the specs that name it would otherwise fail. $remedy, " +
                 "or pass -SkipDataSources in a job that runs none of those specs."
         }
         $handPlaced = (Test-Path $dsDest) -and @(Get-ChildItem $dsDest -Force | Where-Object Name -ne '.git').Count -gt 0
@@ -448,9 +456,13 @@ if ($SkipDataSources) {
             continue
         }
         Write-Host "[SKIP] $dsName could not be fetched: $why" -ForegroundColor DarkGray
-        Write-Host "       If $($ds.Org)/$($ds.Repo) is private, only an account with read access to it can fetch it:" -ForegroundColor DarkGray
-        Write-Host "       log gh in with one (gh auth login) and run ./setup.ps1 again. Until then the specs that" -ForegroundColor DarkGray
-        Write-Host "       read it skip, saying so; a copy of its tree at $dsDest is used as it is." -ForegroundColor DarkGray
+        if ($retired) {
+            Write-Host "       The specs that read it skip, saying so; a copy of its tree you trust at $dsDest is used as it is." -ForegroundColor DarkGray
+        } else {
+            Write-Host "       If $($ds.Org)/$($ds.Repo) is private, only an account with read access to it can fetch it:" -ForegroundColor DarkGray
+            Write-Host "       log gh in with one (gh auth login) and run ./setup.ps1 again. Until then the specs that" -ForegroundColor DarkGray
+            Write-Host "       read it skip, saying so; a copy of its tree at $dsDest is used as it is." -ForegroundColor DarkGray
+        }
     }
 }
 
