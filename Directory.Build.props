@@ -1,6 +1,23 @@
 <Project>
   <PropertyGroup>
-    <TargetFramework>net10.0</TargetFramework>
+    <TargetFramework>net11.0</TargetFramework>
+    <!--
+      THE LIBRARIES ANOTHER REPOSITORY BUILDS FROM SOURCE TARGET .NET 10 AS WELL. wham builds TestKit,
+      and Telemetry, which TestKit references, from its lib/battlescribe-spec submodule for net10.0 and
+      net11.0 alike, so those two projects take this list as TargetFrameworks (and clear
+      TargetFramework). Everything else is an app or part of one (the CLI, the engine host, the
+      reference adapter, the drivers, the tests) and runs on .NET 11 only. .NET 10 (LTS) and .NET 11
+      (STS) both reach end of support on 2028-11-14, so a consumer on .NET 10 loses nothing by staying.
+    -->
+    <LibraryTargetFrameworks>net10.0;net11.0</LibraryTargetFrameworks>
+    <!--
+      C# 14, .NET 10's language, everywhere, until a change of its own adopts C# 15. The two libraries
+      above need it regardless: their net10.0 build compiles C# 14 and nothing newer, so the source
+      both builds share has to be C# 14. For the rest it keeps the toolchain move a build change: the
+      11.0 SDK's analyzers otherwise ask for C# 15's collection-expression arguments (IDE0028,
+      `[with(comparer)]`) at 23 sites across the engines, drivers and tests, and warnings are errors here.
+    -->
+    <LangVersion>14</LangVersion>
     <ImplicitUsings>enable</ImplicitUsings>
     <Nullable>enable</Nullable>
     <TreatWarningsAsErrors>true</TreatWarningsAsErrors>

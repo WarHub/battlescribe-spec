@@ -108,7 +108,7 @@ public sealed class ToolchainPinDriftTests
 
     /// <summary>
     /// <b><c>global.json</c> puts <c>dotnet test</c> on Microsoft.Testing.Platform.</b> Without the
-    /// <c>test.runner</c> entry the .NET 10 SDK runs <c>dotnet test</c> in VSTest mode, which these
+    /// <c>test.runner</c> entry the .NET SDK (10 and 11 alike) runs <c>dotnet test</c> in VSTest mode, which these
     /// projects cannot run at all: xunit.v3 4's platform targets refuse it ("Testing with VSTest target
     /// is no longer supported"), so every <c>dotnet test</c> — the pre-push gate, the CLI's CI step —
     /// would fail on the toolchain rather than on a test.

@@ -19,10 +19,10 @@
 # global.json.
 #
 # The .NET images below are a different decision: the runtime the app targets. They name the channel
-# of the TargetFramework in Directory.Build.props (net10.0 -> 10.0), not global.json's — an SDK of a
-# later major still builds net10.0, and the app then needs a 10.0 runtime to start — and the same test
+# of the TargetFramework in Directory.Build.props (net11.0 -> 11.0), not global.json's — an SDK of a
+# later major still builds net11.0, and the app then needs an 11.0 runtime to start — and the same test
 # holds them to it. The floating channel tag is what keeps the runtime's patches coming without a bot.
-FROM mcr.microsoft.com/dotnet/runtime-deps:10.0 AS build
+FROM mcr.microsoft.com/dotnet/runtime-deps:11.0 AS build
 SHELL ["/bin/bash", "-euo", "pipefail", "-c"]
 
 # What the official SDK image sets for a build, so this one behaves as it did there: no first-run
@@ -117,7 +117,7 @@ RUN dotnet publish src/BattleScribeSpec.Cli/BattleScribeSpec.Cli.csproj \
 # flows to the CLI — bs-spec.runtimeconfig.json lists both Microsoft.NETCore.App and
 # Microsoft.AspNetCore.App. On the `runtime` image the build succeeds and the binary then refuses to
 # start, which is the worst place to find out.
-FROM mcr.microsoft.com/dotnet/aspnet:10.0
+FROM mcr.microsoft.com/dotnet/aspnet:11.0
 WORKDIR /app
 COPY --from=build /app .
 COPY --from=build /src/specs /specs
@@ -137,5 +137,9 @@ COPY --from=build /src/specs /specs
 #
 # --engine-endpoint local is a declaration, not a tuning knob: an undeclared endpoint fails safe to
 # "a third party's live service" and is throttled to 2 concurrent sessions.
+#
+# The image has the .NET 11 runtime and no other. An adapter built for an earlier .NET starts in it
+# only if it rolls forward: `<RollForward>Major</RollForward>` in its project, or
+# `-e DOTNET_ROLL_FORWARD=Major` on `docker run`.
 ENTRYPOINT ["dotnet", "bs-spec.dll"]
 CMD ["--help"]

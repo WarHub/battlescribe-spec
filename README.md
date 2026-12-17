@@ -106,7 +106,7 @@ The spec suite is structured as layers (see [ADR 001](docs/adr/001-spec-test-kit
 | Layer | Description |
 |-------|-------------|
 | **YAML Specs** | 523 declarative spec files (403 roster + 120 GameData) covering all BattleScribe operations |
-| **TestKit** | .NET library: spec loader, runner, assertion engine, protocol types |
+| **TestKit** | .NET library (`net10.0` and `net11.0`): spec loader, runner, assertion engine, protocol types |
 | **bs-spec CLI** | Engine-free console app: run/probe/verify/export-xml/format/discover |
 | **bs-engine-host** | In-box adapter hosting the built-in engines (battlescribe, battlescribe-ui, newrecruit, newrecruit-ui) over the adapter protocol |
 | **XmlGen** | `.cat`/`.gst`/`.ros` XML generation shared by the CLI's `export-xml` and bs-engine-host's `probe`/`discover` |
@@ -226,7 +226,8 @@ battlescribe-spec/
 - .NET SDK — the exact band is pinned in [`global.json`](global.json) (`rollForward: latestPatch`),
   and CI installs from that file, so a local build and a CI build see the same analyzers. If
   `dotnet build` reports that no compatible SDK was found, install the version it names; the band is
-  bumped by Dependabot, not by hand.
+  bumped by Dependabot, not by hand. It is a .NET 11 SDK: the apps and tests target `net11.0`, and
+  TestKit and Telemetry, which wham builds from source, `net10.0` as well (the 11 SDK builds both).
 - Git
 
 ### Setup

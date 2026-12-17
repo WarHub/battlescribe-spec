@@ -37,10 +37,12 @@ jobs:
       # Build your adapter
       - run: dotnet build src/MyAdapter/ -c Release
 
-      # Run conformance tests (adapter as an anonymous dotnet: connectable)
+      # Run conformance tests (adapter as an anonymous dotnet: connectable). The CLI runs on .NET 11.
+      # An adapter that targets an earlier .NET needs that runtime installed too (another
+      # setup-dotnet step), or `<RollForward>Major</RollForward>` in its project.
       - run: |
           dotnet spec/artifacts/bin/BattleScribeSpec.Cli/release/bs-spec.dll run --all \
-            --engine "dotnet:src/MyAdapter/bin/Release/net10.0/my-adapter.dll" \
+            --engine "dotnet:src/MyAdapter/bin/Release/net11.0/my-adapter.dll" \
             --specs spec/specs \
             --output github-actions
 ```

@@ -430,6 +430,27 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
   and `bs-spec run --all --gamedata` gives the same per-spec verdicts and failure texts on both, for
   both NR GameData engines.
 
+- **.NET 11.** `global.json` pins SDK 11.0.101, and every project targets `net11.0` except
+  `BattleScribeSpec.TestKit` and `BattleScribeSpec.Telemetry`, which target `net10.0;net11.0`
+  (`LibraryTargetFrameworks` in `Directory.Build.props`): wham builds them from its
+  `lib/battlescribe-spec` submodule for both, and a `net11.0`-only TestKit would leave its `net10.0`
+  build with nothing to reference. .NET 10 (LTS) and .NET 11 (STS) both reach end of support on
+  2028-11-14. The language stays C# 14 (`LangVersion`) for now: the two libraries' `net10.0` build
+  compiles nothing newer, and the 11.0 SDK's analyzers would otherwise ask for C# 15's
+  collection-expression arguments (IDE0028) at 23 sites. The BattleScribe engine, IKVM 8.16.3
+  compiling the app's jars, builds and runs on `net11.0`, with one change to keep what it reports:
+  .NET 11 made `(decimal)aDouble` correctly rounded, where it used to round to 15 significant digits,
+  so a cost BattleScribe computes as 0.1 x 3 came out as 0.3000000000000000444089209850 instead of
+  0.3 and six fractional-cost specs failed on the in-process engine. Its cost reads now go through
+  `JavaDoubles.ToDecimal`, a port of .NET 10's conversion that gives the same decimal, bits and scale,
+  on either runtime; the specs are unchanged. The docker image runs on
+  `aspnet:11.0` (its build stage on `runtime-deps:11.0`); an adapter built for an earlier .NET starts
+  in it only if it rolls forward, which the Dockerfile and `docs/ci-guide.md` now say. CI needs no
+  change of its own: every job installs the SDK from `global.json`. The rest of the all-nuget group
+  comes with it: JsonSchema.Net 9.7.3, and OpenTelemetry and its OTLP exporter 1.22.0, which bring
+  `Microsoft.Extensions.*` 11.0.0 into the CLI and the engine host; at run time those load from the
+  shared framework, 11.0.1 today.
+
 - **CI runs on read-only tokens and locked actions.** `ci.yml` had no top-level `permissions`, so a job
   without a block of its own took the repository's default token; the default is now `contents: read`,
   and `gate` and `ci-gate` state the one extra scope each uses. The snapshot workflow drops from
