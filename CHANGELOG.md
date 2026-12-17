@@ -21,9 +21,9 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
   with theirs, and hands it to `RosterRunner` as its concrete identity; no other lane reads it. The first
   record is `roundtrip-load-schema-version-mismatch`: the live client (39.17) runs BattleScribe's old
   format upgrades on a roster that declares `battleScribeVersion="1.15b"`, and the 2.01 one puts a new,
-  empty `<selections>` ahead of the file's own, so the roster loads with none. It is
-  `newrecruit-live: fail`, so BattleScribe and the frozen NR lanes still assert the full load and the
-  live lane reports a pass once the client changes.
+  empty `<selections>` ahead of the file's own, so the roster loads with none. Once the frozen snapshot
+  reached the same client every NR lane saw it, and the record moved to a step-level `newrecruit`
+  override (see Changed).
 
 - **Proof that a guard can fail, kept instead of rewritten (#529).** The MTP migration proved each new
   guard by hand: 22 one-off mutation scripts, and three agents who restored with `git checkout --` and
@@ -420,6 +420,38 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
   constraint value change from max=2 to max=5 is actually observable (no error at 3).
 
 ### Changed
+
+- **The frozen NR lanes replay New Recruit 39.17, and the NR roster UI driver works its redesigned
+  pages.** `testdata.json` pins `newrecruit-har` v39.17-20261217-2 (was v37.6-20261029). 39.17 rebuilt My Systems,
+  My Lists and the editor's List Options menu, and the driver now finds each control by structure
+  rather than by its wording: My Systems' add-games dialog by its folder-import body
+  (`NrAddGamesDialog`); My Lists' Create List dialog by its own root (`NrCreateListDialog`), where the
+  faction is a picker option matched by the book's full name, the force a button checked against NR's
+  own `selectedForceId`, and the list is made with the dialog's create button; the List Options menu as
+  an ARIA menu; cost limits through List settings, whose row for a cost type is found by its place in
+  `getMaxCosts()` and checked against the cost type's name (the field has no id); and the roster import
+  as the file input that accepts `.ros`, because the first file input on the page is now the folder
+  picker. The first 39.17 snapshot (v39.17-20261217) could not serve the driver: the recorder still
+  clicked the old controls by their wording, found none, and skipped the dialogs, so the faction
+  picker's popover chunk was never recorded and the picker never opened on replay. The recorder now
+  opens the add-games and Create List dialogs through the driver's own selectors, and its offline
+  verification opens them again, so a snapshot the driver cannot use fails the recording.
+  v39.17-20261217-2 is that recording. Two waits that 39.17 turned into flat timeouts are fixed, which took
+  a spec from about 24s back to 2-3s: the wait for animations now counts only animations on the
+  document's clock, because 39.17's scroll container carries three scroll-driven ones that report
+  `running` forever, and the catalogue settle waits for every cached book to be processed instead of
+  for NR's catalogue cache to empty, which 39.17 no longer does. The add-force panel's catalogue
+  picker is found again (39.17 moved `faction-select` from the native `select` to the picker around
+  it, and the driver, finding none, built a second catalogue's force against the first), and the
+  driver now reads the catalogue back off every force it adds, so a picker it misses fails the step.
+  On the live site the driver sets its supporter stand-in again right before names and notes:
+  39.17's `autoLogin()` runs after setup, finds no login token and clears the user, so `nr-ui-live`
+  stopped at "Rename Unit" behind the supporter dialog.
+  Behaviour that changed between 37.6 and 39.17, as the specs show it:
+  `roundtrip-load-schema-version-mismatch` — 39.17 runs BattleScribe's old format upgrades on a roster that declares
+  `battleScribeVersion="1.15b"`, and loads it with its force and no selections (0 pts; 37.6 loaded it in
+  full); it is now a step-level `engines: {newrecruit: …}` override asserting exactly that, in place of
+  the live-only `fail`.
 
 - **The NR Editor lanes run the editor's desktop release, and new versions arrive by pull request.**
   The editor ships only as an Electron app now (NewRecruit-eu/nr-editor, which keeps only its newest

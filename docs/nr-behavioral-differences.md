@@ -218,20 +218,21 @@ BattleScribe's auto-select only triggers for `field=selections` constraints.
 An entry with `min=1, field=forces` is NOT auto-selected. NR auto-selects
 based on any `min>=1` regardless of field type.
 
-### Old-format upgrades on load (live client only)
+### Old-format upgrades on load
 | Spec | Issue |
 |------|-------|
-| `roundtrip/roundtrip-load-schema-version-mismatch` | NR's live client loads a current-shape roster declaring `battleScribeVersion="1.15b"` with no selections |
+| `roundtrip/roundtrip-load-schema-version-mismatch` | NR loads a current-shape roster declaring `battleScribeVersion="1.15b"` with no selections |
 
-New Recruit's live client (39.17 in December 2026) runs BattleScribe's old format upgrades on a
-roster before reading it, one for each format version after the `battleScribeVersion` it declares.
-The 2.01 upgrade expects the older shape, where a force's selections sat under its categories, and
-rebuilds each force with a new `<selections>` holding what it found there — nothing, for a file of
-the current shape — ahead of the file's own, so the roster loads empty. BattleScribe reads by element
-name and carries the version without acting on it, and the frozen snapshot's client (37.6) loads the
-file in full. The spec records it as `engines: {newrecruit-live: fail}`: only the live lane
-(`LiveNrRosterConformanceTests`) reads that key, before `newrecruit`, so the frozen NR lanes go on
-asserting the full load and the live lane reports a pass once the client stops doing this.
+New Recruit 39.17 (December 2026) runs BattleScribe's old format upgrades on a roster before reading
+it, one for each format version after the `battleScribeVersion` it declares. The 2.01 upgrade expects
+the older shape, where a force's selections sat under its categories, and rebuilds each force with a
+new `<selections>` holding what it found there — nothing, for a file of the current shape — ahead of
+the file's own, so the roster loads with its force and nothing in it: 0 pts where BattleScribe has 10.
+BattleScribe reads by element name and carries the version without acting on it; NR 37.6 loaded the
+file in full too. Since the frozen snapshot moved to 39.17 every NR lane sees it, so the spec records
+it the way `roundtrip-load-selection-no-primary-category` records its silent drop: a step-level
+`engines: {newrecruit: …}` override asserting what NR does load — the force, no selections, 0 pts —
+which goes red if a later client loads more of the file or less of it.
 
 ### Which node an error is raised on
 
@@ -717,7 +718,7 @@ selection via `addInstance()`.
 **6 specs**, though two of the rows below are corrections rather than live divergences — the
 unknown-game-system one and the quantified-parent one both ended with all four engines agreeing.
 NewRecruit reaches roster load through `listsStore.importBs(File)`, the action behind My Lists'
-"Import BattleScribe file" button. It is a different shape of loader from
+file import. It is a different shape of loader from
 BattleScribe's, and the differences are visible from the first payload.
 
 ### It refuses files BattleScribe accepts — two of the three it first appeared to
@@ -879,12 +880,13 @@ rather than deleting it: the uid still resolves, and a later count brings it bac
 the selection is gone and the same id is an addressing failure. Not specced — the difference is
 only reachable by reusing an id the other engine has already retired.
 
-### The List Configuration input truncates a fractional limit
+### The cost-limit input truncates a fractional limit
 
-Typed 12.5, the cost-limit input keeps 12. The store takes 12.5 when handed it, which makes the
-store-direct lane's 12.5 the deviation within the NR family (`boundary/boundary-cost-limit-fractional`).
-The NR UI driver used to truncate the value itself before typing it, so the app's own truncation
-was invisible behind the driver's.
+Typed 12.5, the cost-limit input keeps 12: the List settings dialog reads its field with
+`parseInt`, and stores anything that is not a number, or is below zero, as -1, its "no limit".
+The store takes 12.5 when handed it, which makes the store-direct lane's 12.5 the deviation within
+the NR family (`boundary/boundary-cost-limit-fractional`). The NR UI driver used to truncate the
+value itself before typing it, so the app's own truncation was invisible behind the driver's.
 
 ### An unknown child-force entry is replaced by the book's first force entry
 

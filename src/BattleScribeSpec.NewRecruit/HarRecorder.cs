@@ -171,72 +171,22 @@ public static class HarRecorder
         // The imports the load kicked off are fetched after the call returns; settle before moving on.
         await WaitForNetworkSettledAsync(page, timeoutMs: 10_000);
 
-        // Navigate through pages the UI driver uses to capture lazy-loaded chunks:
-        // MySystems page (loads MySystems component + CSS).
-        //
-        // Routes, not nav controls: this used to click `a[href*='MySystems']` guarded by
-        // IsVisibleAsync, so when NR dropped that "Home" link from the navbar (gone by client v35.12)
-        // the hop silently became a no-op — a recorder that stops visiting a page it believes it is
-        // visiting is a snapshot with a hole in it. Pushing the route says what we mean and keeps
-        // saying it across NR's navbar restyles.
-        try
-        {
-            await NewRecruitBrowser.PushRouteAsync(page, "/app/MySystems");
-            await WaitForNetworkSettledAsync(page, timeoutMs: 5_000);
-        }
-        catch { /* page structure may vary */ }
-
-        // Open "Add More Games" popup to capture its component chunk
-        try
-        {
-            var addMoreGames = page.GetByText("Add more games");
-            if (await addMoreGames.IsVisibleAsync())
-            {
-                await addMoreGames.ClickAsync();
-                await WaitForNetworkSettledAsync(page, timeoutMs: 5_000);
-                // Close the popup
-                var closeBtn = page.Locator(".xCross").First;
-                if (await closeBtn.IsVisibleAsync())
-                {
-                    await closeBtn.ClickAsync();
-                }
-            }
-        }
-        catch { /* may not appear in all versions */ }
-
-        // Every route the adapters push, each its own chunk. This replaced an `a[href*='Lists']`
-        // click guarded by IsVisibleAsync, and on v35.76 that hop no longer reached the page:
-        // recording without it captured neither the Lists route chunk nor anything the editor mounts
-        // (44 entries' worth, `TableList` and `UnitEditor` among them), and 3 specs — export,
-        // roundtrip-reload, kitchen-sink — failed on the missing import while the recorder reported
-        // success. Whether the link moved or the click landed elsewhere, a guarded click cannot say;
-        // the route can.
+        // Every route the adapters push and every dialog the UI driver opens, each with code of its own
+        // that NR fetches the first time it is needed. Tolerated here — a route may bounce, and reaching
+        // for it is what pulls the chunk — because the offline replay in VerifyFrozenSetupAsync walks the
+        // same list afterwards and is not tolerant: what this pass did not capture fails there.
         //
         // Without a resolvable list key the editor bounces to the lists index, so this has to run
         // after the warm-up rather than instead of it.
         try
         {
             await WalkDriverRoutesAsync(page, settleMs: 10_000);
+            await WalkDriverDialogsAsync(page, settleMs: 5_000);
         }
-        catch { /* a route may bounce; resolving it is what pulls the chunk */ }
-
-        // Open the Create List dialog the UI driver uses
-        try
+        catch (Exception ex) when (ex is PlaywrightException or TimeoutException)
         {
-            var newLink = page.Locator("a[href='#']", new() { HasTextString = "New" });
-            if (await newLink.IsVisibleAsync())
-            {
-                await newLink.ClickAsync();
-                await WaitForNetworkSettledAsync(page, timeoutMs: 5_000);
-                // Close dialog
-                var closeBtn = page.Locator(".xCross").First;
-                if (await closeBtn.IsVisibleAsync())
-                {
-                    await closeBtn.ClickAsync();
-                }
-            }
+            Console.Error.WriteLine($"[har] recording walk stopped early, the replay decides: {ex.Message}");
         }
-        catch { /* Lists page may require data; continue */ }
 
         // Close context to finalize the HAR file
         await context.CloseAsync();
@@ -285,12 +235,24 @@ public static class HarRecorder
             return setupError;
         }
 
-        await WalkDriverRoutesAsync(browser.Page, settleMs: 5_000);
+        string? walkError = null;
+        try
+        {
+            await WalkDriverRoutesAsync(browser.Page, settleMs: 5_000);
+            await WalkDriverDialogsAsync(browser.Page, settleMs: 5_000);
+        }
+        catch (Exception ex) when (ex is PlaywrightException or TimeoutException)
+        {
+            // A dialog that did not open. Either its code is missing, which the list below says better,
+            // or NR moved a control, which the drivers will trip over in the same place.
+            walkError = "a control the UI driver uses did not respond on replay (NrAddGamesDialog, "
+                + $"NrCreateListDialog) — {ex.Message}";
+        }
 
         lock (missingModules)
         {
             return missingModules.Count == 0
-                ? null
+                ? walkError
                 : "chunks the snapshot does not contain — "
                     + string.Join("; ", missingModules.Distinct(StringComparer.Ordinal));
         }
@@ -331,6 +293,43 @@ public static class HarRecorder
             await NewRecruitBrowser.PushRouteAsync(page, route);
             await WaitForNetworkSettledAsync(page, timeoutMs: settleMs);
         }
+    }
+
+    /// <summary>
+    /// Opens, and closes again, every dialog the UI driver works through, settling while each is open so
+    /// the chunks it pulls are fetched.
+    /// </summary>
+    /// <remarks>
+    /// Not guarded by "if the control is visible". These hops used to be, and NR's redesign of both
+    /// dialogs turned them into no-ops that reported success: the snapshot went out without the code
+    /// behind the faction picker, which NR fetches the first time a picker opens, and no UI spec could
+    /// choose a faction offline. The controls come from the same two classes the driver uses, so a
+    /// control NR moves fails here, on the recording, and not first in the lanes that replay it.
+    /// </remarks>
+    private static async Task WalkDriverDialogsAsync(IPage page, int settleMs)
+    {
+        await NewRecruitBrowser.PushRouteAsync(page, "/app/MySystems");
+        await NrAddGamesDialog.OpenButton(page).ClickAsync();
+        await NrAddGamesDialog.FolderButton(page).WaitForAsync();
+        await WaitForNetworkSettledAsync(page, settleMs);
+        await CloseDialogAsync(NrAddGamesDialog.Dialog(page));
+
+        await NewRecruitBrowser.PushRouteAsync(page, "/app/MyLists");
+        await NrCreateListDialog.OpenButton(page).ClickAsync();
+        await NrCreateListDialog.FactionField(page).ClickAsync();
+        await NrCreateListDialog.FactionOptions(page).First.WaitForAsync();
+        await WaitForNetworkSettledAsync(page, settleMs);
+        // The open picker takes the first Escape for itself; the dialog under it stays.
+        await page.Keyboard.PressAsync("Escape");
+        await NrCreateListDialog.FactionOptions(page).First.WaitForAsync(new() { State = WaitForSelectorState.Detached });
+        await CloseDialogAsync(NrCreateListDialog.Dialog(page));
+    }
+
+    /// <summary>Closes a dialog with the close button every NR dialog's frame carries.</summary>
+    private static async Task CloseDialogAsync(ILocator dialog)
+    {
+        await dialog.Locator("button.nr-dialog-x").ClickAsync();
+        await dialog.WaitForAsync(new() { State = WaitForSelectorState.Detached });
     }
 
     private const string WarmupSystemId = "har-warmup-gs";

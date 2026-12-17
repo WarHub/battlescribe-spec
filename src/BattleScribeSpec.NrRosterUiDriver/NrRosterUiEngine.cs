@@ -875,8 +875,8 @@ public sealed class NrRosterUiEngine : IRosterEngine
     public void LoadRoster(string xml) => LoadRosterAsync(xml).GetAwaiter().GetResult();
 
     /// <summary>
-    /// Import a <c>.ros</c> the way a user does: go to My Lists and hand the file to the "Import
-    /// BattleScribe file" control, which is a real <c>&lt;input type=file&gt;</c> wired to NR's own
+    /// Import a <c>.ros</c> the way a user does: go to My Lists and hand the file to its file import
+    /// control, which is a real <c>&lt;input type=file&gt;</c> wired to NR's own
     /// <c>importBs</c>. Everything after the drop is NewRecruit's code, and everything before it is
     /// a gesture — no store call stands in for the import itself.
     /// <para>
@@ -1046,14 +1046,16 @@ public sealed class NrRosterUiEngine : IRosterEngine
     }
 
     /// <summary>
-    /// The My Lists import control. Scoped to NR's own import row first, because the page can carry
-    /// other file inputs and "the first one" is not a claim about which. Falls back to any file
-    /// input, and reports what it found when there is none — a selector that has aged out should
-    /// say so rather than time out somewhere later.
+    /// The My Lists import control: the file input that takes roster files, found by what it
+    /// accepts rather than by the wording of the button that opens it. The page header's own
+    /// comes first. The page carries other file inputs — the game-data folder picker among them —
+    /// so "the first file input" is not a claim about which, and handing a .ros to the folder
+    /// picker is a Playwright error rather than an import. Reports what it found when there is
+    /// none: a selector that has aged out should say so rather than time out somewhere later.
     /// </summary>
     private static async Task<ILocator> LocateImportInputAsync(IPage page)
     {
-        foreach (var selector in new[] { ".importRow input[type=file]", ".importButtons input[type=file]", "input[type=file]" })
+        foreach (var selector in new[] { "header input[type=file][accept*='.ros']", "input[type=file][accept*='.ros']" })
         {
             var candidate = page.Locator(selector);
             if (await candidate.CountAsync() > 0)

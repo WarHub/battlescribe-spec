@@ -810,8 +810,7 @@ public sealed class NewRecruitRosterEngine : IRosterEngine
 
     /// <summary>
     /// Load a <c>.ros</c> payload through NewRecruit's own importer — the <c>importBs(File)</c> action
-    /// on the <c>lists</c> store, which is what the "Import BattleScribe file" button on My Lists
-    /// calls. Store-direct, so the file never touches an <c>&lt;input type=file&gt;</c>; everything
+    /// on the <c>lists</c> store, which is what My Lists' file import calls. Store-direct, so the file never touches an <c>&lt;input type=file&gt;</c>; everything
     /// downstream of that input is NR's code.
     /// <para>
     /// <b>A refusal is a return value here, not a throw.</b> <c>importBs</c> answers a string for

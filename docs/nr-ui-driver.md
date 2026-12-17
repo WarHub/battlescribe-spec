@@ -56,14 +56,14 @@ design decision that only **mutations** must go through UI).
    paywall. The adapter injects a fake supporter user via JS during setup to unlock these.
 
 4. **Setup via UI with directory picker mock** — Game data loading uses a
-   `showDirectoryPicker` mock that returns spec-generated XML files, then clicks
-   "Add more games" → "Add From Folder" in the UI. This keeps the data loading path
-   exercising NR's real import logic.
+   `showDirectoryPicker` mock that returns spec-generated XML files, then opens My Systems'
+   add-games dialog and picks its folder import (`NrAddGamesDialog`). This keeps the data
+   loading path exercising NR's real import logic.
 
 5. **Deferred roster creation** — The roster is NOT created during `Setup`. Instead, it is
-   created on the first `AddForce` call via the Lists → New (Create List) dialog. Choosing the
-   force IS the commit there — one card per force when the book offers several, a confirm button
-   when it offers one — so the driver clicks the card of the force that step asked for, and the
+   created on the first `AddForce` call via My Lists' Create List dialog (`NrCreateListDialog`):
+   the driver picks the faction, names the list, picks the requested force when the book offers
+   several — checking that NR's own `selectedForceId` is that force — and presses create. The
    first `AddForce` adopts the force NR built (reads its uid via JS) rather than adding a
    duplicate. If NR built a different one (the requested force was not on offer), the requested
    force is added through the Add Force panel and NR's is removed.
@@ -75,7 +75,7 @@ design decision that only **mutations** must go through UI).
 
 | Action | UI Flow |
 |--------|---------|
-| AddForce | First call: Lists → "New" → select catalogue → name → click the requested force's card, or the confirm button when one force is offered (adopts the force NR built). Subsequent: "List Options" → "Add Force" OR forces panel `+` button |
+| AddForce | First call: My Lists → new list → faction → name → the requested force's button when several are offered → create (adopts the force NR built). Subsequent: "List Options" menu → "Add Force" OR forces panel `+` button |
 | RemoveForce | Force Options `.dots` → "Delete Force" |
 | DuplicateForce | Force Options `.dots` → "Duplicate Force" |
 | SelectEntry | Click entry row (`.boutonSubUnit` or `.addButton`) in panel |
@@ -83,7 +83,7 @@ design decision that only **mutations** must go through UI).
 | DeselectSelection | Click `img[title='Delete Unit']` on unit row |
 | DuplicateSelection | Click `img[title='Duplicate Unit']` on unit row |
 | SetChildEntryCount | Open parent options → fill `input[type='number']` |
-| SetCostLimit | "List Options" → "List Configuration" → `.maxCostInput` |
+| SetCostLimit | "List Options" menu → "List settings" → the cost type's `label.limitRow` → `input.limitInput` |
 | SetCustomization (sel) | Open unit panel → submenu → "Rename Unit" / "Add Note" |
 | SetCustomization (force) | Force Options → "Rename Force" |
 | SetSelectionCount | Child: fill `input[type='number']`; Root: throws (no UI control) |
@@ -101,8 +101,10 @@ design decision that only **mutations** must go through UI).
 | `.boutonSubUnit` | Entry toggle button (checkbox/radio-like) |
 | `.addButton` | Add entry `+` button |
 | `input[type='number'].input.minmax` | Numeric option input |
-| `img[alt='edit cost limits']` | List Configuration menu item trigger |
-| `input[id='{costTypeId}']` | Cost limit input in config dialog |
+| `[role='menu'] [role='menuitem']` | List Options menu item, matched by its label |
+| `[role='dialog']:has(.listCfg) label.limitRow` | One cost type's limit row in List settings, in `getMaxCosts()` order (hidden, unlimited cost types left out); `.limitUnit` holds the cost type's name |
+| `input[type=file][accept*='.ros']` | My Lists' roster import input |
+| `.faction-select select` | Add Force panel's catalogue picker: NR's select component, whose native `select` carries the value (39.17 moved the class to its wrapper). The driver reads each added force's catalogue back and fails the step on a mismatch |
 | `.editname` | Roster name/note edit button |
 | `img[title='Delete Unit']` | Delete selection icon |
 
