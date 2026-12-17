@@ -1,0 +1,276 @@
+name: Update NR Editor
+
+# The frozen NR Editor lanes serve the editor's web app, taken from its desktop release
+# (github.com/NewRecruit-eu/nr-editor), which keeps only its newest release. Each week this mirrors
+# a version the archive lacks into the PRIVATE WarHub/nr-editor-archive — the editor carries no
+# licence, so none of its files may enter this repository, its logs or its artifacts — and opens a
+# pull request pinning testdata.json to it. That PR edits testdata.json, so it runs the thorough
+# suites: a version that moved a contract the drivers depend on arrives red, and main keeps the old
+# pin until someone merges.
+on:
+  schedule:
+    - cron: '45 4 * * 1' # Mondays at 04:45 UTC
+  workflow_dispatch:
+
+# Read-only, because nothing here writes with the workflow's own token: the archive release, the
+# branch and the pull request are written with WarHub bot tokens minted below, each for the one
+# repository it writes. The token this block governs reads upstream's public release and checks
+# this repository out, and `persist-credentials: false` keeps it out of .git/config.
+permissions:
+  contents: read
+
+# Two runs at once would race to publish the same release.
+concurrency:
+  group: update-nr-editor
+  cancel-in-progress: false
+
+jobs:
+  update-editor:
+    runs-on: ubuntu-latest
+    # A 150 MB download and a few seconds of unpacking. The bound is for a download that hangs.
+    timeout-minutes: 20
+
+    env:
+      ARCHIVE: WarHub/nr-editor-archive
+      UPSTREAM: NewRecruit-eu/nr-editor
+
+    steps:
+      - uses: actions/checkout@v7.0.1
+        with:
+          persist-credentials: false
+
+      # Outside the workspace: the AppImage and the zip never sit where a commit could pick them up.
+      # (A job-level `env:` cannot read the runner context, hence a step.)
+      - name: Set up a scratch folder
+        run: echo "WORK=$RUNNER_TEMP/nr-editor" >> "$GITHUB_ENV"
+
+      # Upstream's text — its tag, its manifest — reaches the shell only as data: the tag is checked
+      # before it is used, and nr-editor-mirror.mjs reads the manifest and prints names it has
+      # checked (a version that is MAJOR.MINOR.PATCH, an AppImage name of plain characters).
+      - name: Find the newest editor release
+        id: upstream
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          mkdir -p "$WORK/upstream"
+          RELEASE_TAG=$(gh release view --repo "$UPSTREAM" --json tagName --jq .tagName)
+          if ! [[ "$RELEASE_TAG" =~ ^v[0-9]+\.[0-9]+\.[0-9]+$ ]]; then
+            echo "::error::the newest release of $UPSTREAM is not tagged vMAJOR.MINOR.PATCH; nr-editor-mirror.mjs knows no other shape"
+            exit 1
+          fi
+          gh release download "$RELEASE_TAG" --repo "$UPSTREAM" --pattern latest-linux.yml --dir "$WORK/upstream"
+          node scripts/nr-editor-mirror.mjs upstream --manifest "$WORK/upstream/latest-linux.yml" --release-tag "$RELEASE_TAG" > "$WORK/upstream.json"
+          {
+            echo "release_tag=$RELEASE_TAG"
+            echo "version=$(jq -r .version "$WORK/upstream.json")"
+            echo "appimage=$(jq -r .appImage "$WORK/upstream.json")"
+            echo "tag=$(jq -r .tag "$WORK/upstream.json")"
+            echo "asset=$(jq -r .asset "$WORK/upstream.json")"
+          } >> "$GITHUB_OUTPUT"
+          echo "Newest upstream release: $RELEASE_TAG"
+
+      # Work to do whenever testdata.json is not on the newest release — whether or not the archive
+      # already has it. An unmerged pin PR closed by mistake, or a run that published and then failed,
+      # is caught up next week. A maintainer who pins an older version on purpose sees the newer one
+      # proposed again: loud and closeable, not silent.
+      - name: Compare with the pin
+        id: check
+        env:
+          TAG: ${{ steps.upstream.outputs.tag }}
+          RELEASE_TAG: ${{ steps.upstream.outputs.release_tag }}
+        run: |
+          PIN_TAG=$(jq -r '."nr-editor".tag // ""' testdata.json)
+          PROCEED=true
+          if [ "$PIN_TAG" = "$TAG" ]; then PROCEED=false; fi
+          {
+            echo "pin_tag=$PIN_TAG"
+            echo "proceed=$PROCEED"
+          } >> "$GITHUB_OUTPUT"
+          echo "testdata.json pins: ${PIN_TAG:-<none>}; newest: $TAG"
+          if [ "$PROCEED" = "false" ]; then
+            {
+              echo "## NR Editor"
+              echo ""
+              echo "Nothing to do: \`testdata.json\` already pins \`$TAG\`, the mirror of $UPSTREAM $RELEASE_TAG."
+            } >> "$GITHUB_STEP_SUMMARY"
+          fi
+
+      - name: Download the AppImage
+        if: steps.check.outputs.proceed == 'true'
+        env:
+          GH_TOKEN: ${{ github.token }}
+          RELEASE_TAG: ${{ steps.upstream.outputs.release_tag }}
+          APPIMAGE: ${{ steps.upstream.outputs.appimage }}
+        run: gh release download "$RELEASE_TAG" --repo "$UPSTREAM" --pattern "$APPIMAGE" --dir "$WORK/upstream"
+
+      # Checks the AppImage against the sha512 and size latest-linux.yml publishes, then reads it —
+      # never runs it — and writes the zip. The same AppImage always gives the same zip.
+      - name: Unpack the editor's web app
+        if: steps.check.outputs.proceed == 'true'
+        id: package
+        env:
+          APPIMAGE: ${{ steps.upstream.outputs.appimage }}
+          ASSET: ${{ steps.upstream.outputs.asset }}
+        run: |
+          node scripts/nr-editor-mirror.mjs package \
+            --appimage "$WORK/upstream/$APPIMAGE" \
+            --manifest "$WORK/upstream/latest-linux.yml" \
+            --out "$WORK/$ASSET" > "$WORK/package.json"
+          {
+            echo "sha256=$(jq -r .sha256 "$WORK/package.json")"
+            echo "files=$(jq -r .files "$WORK/package.json")"
+            echo "bytes=$(jq -r .bytes "$WORK/package.json")"
+            echo "source_size=$(jq -r .source.size "$WORK/package.json")"
+            echo "source_sha512=$(jq -r .source.sha512 "$WORK/package.json")"
+          } >> "$GITHUB_OUTPUT"
+          jq -c 'del(.source)' "$WORK/package.json"
+
+      - name: Generate the archive token
+        if: steps.check.outputs.proceed == 'true'
+        id: archive-token
+        uses: actions/create-github-app-token@v3.4.0
+        with:
+          client-id: ${{ vars.WARHUB_BOT_APP_CLIENT_ID }}
+          private-key: ${{ secrets.WARHUB_BOT_APP_PRIVATE_KEY }}
+          owner: WarHub
+          repositories: nr-editor-archive
+          permission-contents: write
+
+      # A release the archive already has is adopted only if it holds this very zip: the rebuild is
+      # reproducible, so any other bytes under that tag mean something is wrong, and this workflow
+      # never overwrites a release to find out what.
+      - name: Publish to WarHub/nr-editor-archive
+        if: steps.check.outputs.proceed == 'true'
+        id: publish
+        env:
+          GH_TOKEN: ${{ steps.archive-token.outputs.token }}
+          TAG: ${{ steps.upstream.outputs.tag }}
+          ASSET: ${{ steps.upstream.outputs.asset }}
+          VERSION: ${{ steps.upstream.outputs.version }}
+          RELEASE_TAG: ${{ steps.upstream.outputs.release_tag }}
+          APPIMAGE: ${{ steps.upstream.outputs.appimage }}
+          SHA256: ${{ steps.package.outputs.sha256 }}
+          FILES: ${{ steps.package.outputs.files }}
+          BYTES: ${{ steps.package.outputs.bytes }}
+          SOURCE_SIZE: ${{ steps.package.outputs.source_size }}
+          SOURCE_SHA512: ${{ steps.package.outputs.source_sha512 }}
+          RUN_URL: ${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}
+        run: |
+          digest() {
+            gh release view "$TAG" --repo "$ARCHIVE" --json assets \
+              | jq -r --arg a "$ASSET" '[.assets[] | select(.name == $a) | .digest][0] // ""'
+          }
+          TAGS=$(gh release list --repo "$ARCHIVE" --limit 1000 --json tagName --jq '.[].tagName')
+          if grep -Fxq -- "$TAG" <<< "$TAGS"; then
+            HAVE=$(digest)
+            if [ "$HAVE" != "sha256:$SHA256" ]; then
+              echo "::error::$ARCHIVE already has $TAG, but its $ASSET is not this rebuild of $UPSTREAM $RELEASE_TAG (it holds '${HAVE:-nothing}'; the rebuild is sha256:$SHA256). Look at that release; this workflow never overwrites one."
+              exit 1
+            fi
+            echo "published=false" >> "$GITHUB_OUTPUT"
+            echo "$ARCHIVE already has $TAG with this zip: adopting it."
+            exit 0
+          fi
+          {
+            echo "NewRecruit Editor $VERSION, the web app only: what battlescribe-spec's frozen NR Editor lanes serve."
+            echo ""
+            echo "- Source: $UPSTREAM release $RELEASE_TAG, asset \`$APPIMAGE\` ($SOURCE_SIZE bytes, sha512 \`$SOURCE_SHA512\`, as the release's \`latest-linux.yml\` publishes it)."
+            echo "- Contents: \`resources/app.asar\` from that AppImage, without the Electron main process (\`node_modules/\`, the package's \`main\`, \`preload.js\`): $FILES files, $BYTES bytes."
+            echo "- Made by \`scripts/nr-editor-mirror.mjs\` in WarHub/battlescribe-spec, which reads the AppImage and never runs it, in $RUN_URL. The zip is reproducible: the same AppImage always gives sha256 \`$SHA256\`."
+            echo ""
+            echo "Private: the editor carries no licence. Nothing here may be published."
+          } > "$WORK/release-notes.md"
+          gh release create "$TAG" "$WORK/$ASSET" --repo "$ARCHIVE" \
+            --title "NR Editor desktop $VERSION" --notes-file "$WORK/release-notes.md"
+          HAVE=$(digest)
+          if [ "$HAVE" != "sha256:$SHA256" ]; then
+            echo "::error::$ARCHIVE $TAG now holds '${HAVE:-nothing}', not the zip uploaded (sha256:$SHA256)."
+            exit 1
+          fi
+          echo "published=true" >> "$GITHUB_OUTPUT"
+
+      # Both halves of the pin, written together: the tag says which release setup.ps1 fetches, the
+      # hash what it must contain — the hash of the bytes just checked against the archive.
+      - name: Pin testdata.json to it, and describe the change
+        if: steps.check.outputs.proceed == 'true'
+        env:
+          TAG: ${{ steps.upstream.outputs.tag }}
+          ASSET: ${{ steps.upstream.outputs.asset }}
+          SHA256: ${{ steps.package.outputs.sha256 }}
+          VERSION: ${{ steps.upstream.outputs.version }}
+          RELEASE_TAG: ${{ steps.upstream.outputs.release_tag }}
+          APPIMAGE: ${{ steps.upstream.outputs.appimage }}
+          PIN_TAG: ${{ steps.check.outputs.pin_tag }}
+          FILES: ${{ steps.package.outputs.files }}
+          BYTES: ${{ steps.package.outputs.bytes }}
+          SOURCE_SHA512: ${{ steps.package.outputs.source_sha512 }}
+        run: |
+          node scripts/nr-editor-mirror.mjs pin --tag "$TAG" --asset "$ASSET" --sha256 "$SHA256"
+          git diff --stat -- testdata.json
+          {
+            echo "Pins the frozen NR Editor lanes to NR Editor desktop $VERSION, mirrored to the private \`$ARCHIVE\` as \`$TAG\`."
+            echo ""
+            echo "| | |"
+            echo "|---|---|"
+            echo "| Upstream | $UPSTREAM $RELEASE_TAG, \`$APPIMAGE\` (sha512 \`$SOURCE_SHA512\`, per its \`latest-linux.yml\`) |"
+            echo "| Mirror | \`$TAG\`, \`$ASSET\`: $FILES files, $BYTES bytes, sha256 \`$SHA256\` |"
+            echo "| Pinned until now | \`${PIN_TAG:-none}\` |"
+            echo ""
+            echo "\`scripts/nr-editor-mirror.mjs\` rebuilds the zip from the AppImage; the same AppImage always gives the same sha256, so anyone who can read the archive can check it."
+            echo ""
+            echo "This PR edits \`testdata.json\`, so it runs the thorough suites, the NR Editor lanes among them. A contract the new version moved shows up red here, while main keeps the old pin. A real difference from BattleScribe that it brings is recorded in the spec with its reason; nothing is skipped to make this green."
+          } > "$WORK/pr-body.md"
+
+      - name: Generate the pull request token
+        if: steps.check.outputs.proceed == 'true'
+        id: pr-token
+        uses: actions/create-github-app-token@v3.4.0
+        with:
+          client-id: ${{ vars.WARHUB_BOT_APP_CLIENT_ID }}
+          private-key: ${{ secrets.WARHUB_BOT_APP_PRIVATE_KEY }}
+          owner: WarHub
+          repositories: battlescribe-spec
+          permission-contents: write
+          permission-pull-requests: write
+
+      - name: Open or update PR
+        if: steps.check.outputs.proceed == 'true'
+        id: pr
+        uses: peter-evans/create-pull-request@v8.1.3
+        with:
+          token: ${{ steps.pr-token.outputs.token }}
+          branch: update-nr-editor
+          # The pin is the only thing this bot may commit.
+          add-paths: testdata.json
+          commit-message: |
+            chore: pin the NR Editor to desktop ${{ steps.upstream.outputs.version }}
+
+            Mirror: ${{ env.ARCHIVE }} ${{ steps.upstream.outputs.tag }}, from ${{ env.UPSTREAM }} ${{ steps.upstream.outputs.release_tag }}.
+          title: "Pin the NR Editor to desktop ${{ steps.upstream.outputs.version }}"
+          body-path: ${{ env.WORK }}/pr-body.md
+
+      - name: Write job summary
+        if: steps.check.outputs.proceed == 'true'
+        env:
+          TAG: ${{ steps.upstream.outputs.tag }}
+          RELEASE_TAG: ${{ steps.upstream.outputs.release_tag }}
+          PIN_TAG: ${{ steps.check.outputs.pin_tag }}
+          SHA256: ${{ steps.package.outputs.sha256 }}
+          FILES: ${{ steps.package.outputs.files }}
+          PUBLISHED: ${{ steps.publish.outputs.published }}
+          PR_URL: ${{ steps.pr.outputs.pull-request-url }}
+        run: |
+          {
+            echo "## NR Editor: $TAG"
+            echo ""
+            echo "**Upstream:** $UPSTREAM $RELEASE_TAG"
+            if [ "$PUBLISHED" = "true" ]; then
+              echo "**Mirror:** published \`$TAG\` to \`$ARCHIVE\` ($FILES files, sha256 \`$SHA256\`)"
+            else
+              echo "**Mirror:** \`$ARCHIVE\` already had \`$TAG\`, and it is this rebuild (sha256 \`$SHA256\`)"
+            fi
+            echo "**Pinned until now:** \`${PIN_TAG:-none}\`"
+            if [ -n "$PR_URL" ]; then
+              echo "**Pull request:** $PR_URL"
+            fi
+          } >> "$GITHUB_STEP_SUMMARY"

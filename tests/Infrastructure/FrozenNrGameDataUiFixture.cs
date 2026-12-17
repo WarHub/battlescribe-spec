@@ -6,7 +6,7 @@ namespace BattleScribeSpec.Tests;
 /// <summary>
 /// Shared fixture that creates a pool of NrGameDataUiEngines in frozen (static file) mode.
 /// Each engine has its own browser context (one shared Chromium browser), enabling parallel
-/// execution. Serves the NR Editor gh-pages deployment from .testdata/nr-editor/ via Playwright
+/// execution. Serves the NR Editor's web app from .testdata/nr-editor/ via Playwright
 /// route interception. Fully offline and deterministic — no network access needed.
 ///
 /// Reuses the same NR Editor static snapshot as <see cref="FrozenNrGameDataFixture"/>

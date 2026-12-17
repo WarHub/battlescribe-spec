@@ -48,8 +48,8 @@ public sealed class NewRecruitGameDataEngine : IGameDataEngine
 
     /// <summary>
     /// Create a frozen NR Editor engine that serves static files from a local directory.
-    /// The directory must contain the gh-pages deployment of the NR Editor
-    /// (index.html, _nuxt/, assets/, etc.).
+    /// The directory must contain the NR Editor's web app (its index.html and everything it loads) —
+    /// what <c>setup.ps1</c> extracts to <c>.testdata/nr-editor/</c>.
     /// </summary>
     /// <remarks>
     /// The only way to create one. There was a live mode too, pointed at the editor's web deployment
@@ -208,9 +208,9 @@ public sealed class NewRecruitGameDataEngine : IGameDataEngine
     // NR's reactive nodes carry parent/catalogue back-references, so every tree walk is cycle-guarded
     // with a WeakSet and only descends array-valued (container) properties.
 
-    private const string FindInRootsPrelude = """
+    private const string FindInRootsPrelude = $$"""
         const editor = document.querySelector('#__nuxt')?.__vue_app__?.config?.globalProperties?.$pinia?._s?.get('editor');
-        const systemId = new URLSearchParams(location.search).get('systemId');
+        const systemId = {{NrEditorStore.RouteQueryJs}}.get('systemId');
         const loaded = editor?.gameSystems?.[systemId]?.loadedCatalogues ?? {};
         const roots = Object.values(loaded);
         const findInRoots = (id) => {
@@ -328,11 +328,11 @@ public sealed class NewRecruitGameDataEngine : IGameDataEngine
         if (_page is null)
         { throw new InvalidOperationException("Page not initialized"); }
 
-        var result = await _page.EvaluateAsync<string?>("""
+        var result = await _page.EvaluateAsync<string?>($$"""
             (entryId) => {
                 try {
                     const editor = document.querySelector('#__nuxt')?.__vue_app__?.config?.globalProperties?.$pinia?._s?.get('editor');
-                    const systemId = new URLSearchParams(location.search).get('systemId');
+                    const systemId = {{NrEditorStore.RouteQueryJs}}.get('systemId');
                     const loaded = editor?.gameSystems?.[systemId]?.loadedCatalogues ?? {};
                     const roots = Object.values(loaded);
 
@@ -578,11 +578,11 @@ public sealed class NewRecruitGameDataEngine : IGameDataEngine
         if (_page is null)
         { throw new InvalidOperationException("Page not initialized"); }
 
-        var result = await _page.EvaluateAsync<string?>("""
+        var result = await _page.EvaluateAsync<string?>($$"""
             (xml) => {
                 try {
                     const editor = document.querySelector('#__nuxt')?.__vue_app__?.config?.globalProperties?.$pinia?._s?.get('editor');
-                    const systemId = new URLSearchParams(location.search).get('systemId');
+                    const systemId = {{NrEditorStore.RouteQueryJs}}.get('systemId');
                     const gsSys = editor?.gameSystems?.[systemId];
                     if (!gsSys) return 'ERROR:LoadFile: no loaded game system ' + systemId;
 

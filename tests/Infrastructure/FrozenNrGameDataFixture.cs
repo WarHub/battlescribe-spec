@@ -4,7 +4,7 @@ namespace BattleScribeSpec.Tests;
 
 /// <summary>
 /// Shared fixture that creates a NewRecruitGameDataEngine in frozen (static file) mode.
-/// Serves the NR Editor gh-pages deployment from .testdata/nr-editor/ via Playwright route interception.
+/// Serves the NR Editor's web app from .testdata/nr-editor/ via Playwright route interception.
 /// Fully offline and deterministic — no network access needed.
 ///
 /// Skipped when .testdata/nr-editor/ doesn't exist in the checkout these binaries were built in

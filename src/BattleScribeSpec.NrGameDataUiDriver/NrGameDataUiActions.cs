@@ -87,11 +87,11 @@ public static class NrGameDataUiActions
         // pops the entry, calls do_action and unselects — no prompt anywhere. The only Confirm
         // buttons in the editor live in a My Catalogues page this driver never visits.
         await page.WaitForFunctionAsync(
-            """
+            $$"""
             (entryId) => {
                 const st = document.querySelector('#__nuxt')
                     ?.__vue_app__?.config?.globalProperties?.$pinia?._s?.get('editor');
-                const p = new URLSearchParams(location.search);
+                const p = {{NrEditorStore.RouteQueryJs}};
                 const cat = st?.gameSystems?.[p.get('systemId')]?.loadedCatalogues?.[p.get('id')];
                 if (!cat) { return false; }
                 const seen = new WeakSet();
@@ -214,7 +214,7 @@ public static class NrGameDataUiActions
             catch (TimeoutException)
             {
                 var actual = await page.EvaluateAsync<string>(
-                    """
+                    $$"""
                     () => {
                         const st = document.querySelector('#__nuxt')
                             ?.__vue_app__?.config?.globalProperties?.$pinia?._s?.get('editor');
@@ -222,7 +222,7 @@ public static class NrGameDataUiActions
                         if (!sel) { return '(nothing selected)'; }
                         let tgt;
                         try { tgt = sel.target; } catch (e) { tgt = '<throws>'; }
-                        const q = new URLSearchParams(location.search);
+                        const q = {{NrEditorStore.RouteQueryJs}};
                         const sys = st?.gameSystems?.[q.get('systemId')];
                         const cat = sys?.loadedCatalogues?.[q.get('id')];
                         return 'editorTypeName=' + (sel.editorTypeName ?? '?')
@@ -470,12 +470,12 @@ public static class NrGameDataUiActions
     /// JS expression to look up a publication name by ID from the Pinia editorStore.
     /// Argument: publication ID string; returns name string or null.
     /// </summary>
-    private const string PublicationNameLookupJs = """
+    private const string PublicationNameLookupJs = $$"""
         (pubId) => {
             const pinia = document.querySelector('#__nuxt')
                 ?.__vue_app__?.config?.globalProperties?.$pinia;
             if (!pinia) return null;
-            const params = new URLSearchParams(window.location.search);
+            const params = {{NrEditorStore.RouteQueryJs}};
             const systemId = params.get('systemId');
             const gsSys = pinia._s.get('editor')?.gameSystems?.[systemId];
             // Publications can live on the game system or any loaded catalogue.
@@ -492,12 +492,12 @@ public static class NrGameDataUiActions
     /// which collection holds the id across all loaded catalogues. Argument: targetId; returns one
     /// of selectionEntry/selectionEntryGroup/rule/profile/infoGroup, or null if not found.
     /// </summary>
-    private const string LinkTargetKindLookupJs = """
+    private const string LinkTargetKindLookupJs = $$"""
         (targetId) => {
             const pinia = document.querySelector('#__nuxt')
                 ?.__vue_app__?.config?.globalProperties?.$pinia;
             if (!pinia) return null;
-            const systemId = new URLSearchParams(location.search).get('systemId');
+            const systemId = {{NrEditorStore.RouteQueryJs}}.get('systemId');
             const gsSys = pinia._s.get('editor')?.gameSystems?.[systemId];
             if (!gsSys) return null;
             const kindByCol = {
@@ -574,12 +574,12 @@ public static class NrGameDataUiActions
     /// JS expression to look up a profile-type name by ID from the Pinia editorStore (profile
     /// types live on the game system or any loaded catalogue). Argument: typeId; returns name.
     /// </summary>
-    private const string ProfileTypeNameLookupJs = """
+    private const string ProfileTypeNameLookupJs = $$"""
         (typeId) => {
             const pinia = document.querySelector('#__nuxt')
                 ?.__vue_app__?.config?.globalProperties?.$pinia;
             if (!pinia) return null;
-            const params = new URLSearchParams(window.location.search);
+            const params = {{NrEditorStore.RouteQueryJs}};
             const systemId = params.get('systemId');
             const gsSys = pinia._s.get('editor')?.gameSystems?.[systemId];
             for (const cat of Object.values(gsSys?.loadedCatalogues ?? {})) {
@@ -595,13 +595,13 @@ public static class NrGameDataUiActions
     /// Argument: entry ID string; returns name string or null.
     /// Searches known collection property names only (no circular reference traversal).
     /// </summary>
-    private const string EntryNameLookupJs = """
+    private const string EntryNameLookupJs = $$"""
         (entryId) => {
             const pinia = document.querySelector('#__nuxt')
                 ?.__vue_app__?.config?.globalProperties?.$pinia;
             if (!pinia) return null;
             const editor = pinia._s.get('editor');
-            const params = new URLSearchParams(window.location.search);
+            const params = {{NrEditorStore.RouteQueryJs}};
             const systemId = params.get('systemId');
             const gsSys = editor?.gameSystems?.[systemId];
             if (!gsSys) return null;
@@ -689,14 +689,14 @@ public static class NrGameDataUiActions
         // Step 1: Look up the entry's name and collection key in the Pinia editorStore.
         // NR Editor stores catalogue data as:
         //   pinia._s.get('editor').gameSystems[systemId].loadedCatalogues[catalogueId]
-        var entryJson = await page.EvaluateAsync<string?>("""
+        var entryJson = await page.EvaluateAsync<string?>($$"""
             (entryId) => {
                 try {
                     const pinia = document.querySelector('#__nuxt')
                         ?.__vue_app__?.config?.globalProperties?.$pinia;
                     const ed = pinia?._s?.get('editor');
-                    const sId = new URLSearchParams(window.location.search).get('systemId');
-                    const cId = new URLSearchParams(window.location.search).get('id');
+                    const sId = {{NrEditorStore.RouteQueryJs}}.get('systemId');
+                    const cId = {{NrEditorStore.RouteQueryJs}}.get('id');
                     const cat = ed?.gameSystems?.[sId]?.loadedCatalogues?.[cId];
                     if (!cat) return null;
                     const cols = [
@@ -909,8 +909,8 @@ public static class NrGameDataUiActions
 
 
     /// <summary>
-    /// Returns the ID of the currently open catalogue by reading the <c>id</c> query
-    /// parameter from the page URL (e.g. <c>.../catalogue?systemId=gs-1&amp;id=cat-1</c>).
+    /// Returns the ID of the currently open catalogue: the <c>id</c> in the route's query
+    /// (<c>catalogue?systemId=gs-1&amp;id=cat-1</c>), read as <see cref="NrEditorStore.RouteQueryJs"/> reads it.
     /// </summary>
     internal static Task<string> GetCurrentCatalogueIdAsync(IPage page)
         => NrEditorStore.GetCurrentCatalogueIdAsync(page);

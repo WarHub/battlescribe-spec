@@ -45,11 +45,11 @@
 
 .PARAMETER SkipNrEditor
     Do not provide the frozen NR Editor snapshot (testdata.json's "nr-editor" entry), for a run
-    that drives no NR Editor lane. The snapshot is a saved copy of the editor's web deployment, which
-    is gone along with the commit it was built from (giloushaker/nr-editor was replaced on 2026-11-17;
-    the editor ships only as a desktop app now). It is a release asset of the PRIVATE
-    WarHub/nr-editor-archive, so only an account that can read that repository can download it: any
-    other passes this switch, and the NR Editor lanes then report that the snapshot is missing.
+    that drives no NR Editor lane. The snapshot is the web app inside the editor's desktop release
+    (the editor ships only as a desktop app now, and carries no licence), mirrored as a release asset
+    of the PRIVATE WarHub/nr-editor-archive by scripts/nr-editor-mirror.mjs, so only an account that
+    can read that repository can download it: any other passes this switch, and the NR Editor lanes
+    then report that the snapshot is missing.
 
 .PARAMETER SkipDataSources
     Do not fetch the data sources the roster specs name (`setup.dataSource: "github:Org/Repo@Ref"`), for

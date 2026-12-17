@@ -6,8 +6,9 @@ namespace BattleScribeSpec.Tests;
 /// Runs GameData specs against a frozen NR Editor snapshot (static file serving).
 /// Fully offline and deterministic. Skipped when .testdata/nr-editor/ is missing.
 ///
-/// Served from a saved copy of the editor's web deployment (giloushaker.github.io/nr-editor), which is
-/// gone: the live lane that drove it was retired, and this is the NR Editor store-direct lane now.
+/// Served from a pinned copy of the web app inside the editor's desktop release. Its web deployment
+/// (giloushaker.github.io/nr-editor) is gone: the live lane that drove it was retired, and this is the
+/// NR Editor store-direct lane now.
 /// </summary>
 [Collection("FrozenNrGameData")]
 [Trait("Category", "Conformance")]

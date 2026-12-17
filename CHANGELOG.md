@@ -413,6 +413,27 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
 ### Changed
 
+- **The NR Editor lanes run the editor's desktop release, and new versions arrive by pull request.**
+  The editor ships only as an Electron app now (NewRecruit-eu/nr-editor, which keeps only its newest
+  release), so the frozen lanes stopped at the last web deployment saved before it went (1.7.1). The
+  desktop app's `app.asar` holds the same Nuxt/Pinia web app, and in a plain browser it takes its web
+  code paths; `scripts/nr-editor-mirror.mjs` checks the Linux AppImage against the sha512 its release
+  publishes, reads it without running it (squashfs, then asar, in plain Node) and writes the web app as
+  a reproducible zip, which goes to the private `WarHub/nr-editor-archive` (`desktop-v<version>`) — the
+  editor carries no licence, so none of it enters this repository. `testdata.json` pins `desktop-v1.9.1`.
+  The weekly `update-nr-editor.yml` mirrors a newer release and opens a PR re-pinning `testdata.json`,
+  which runs the thorough suites; it adopts an archive release only if it holds the same bytes, and
+  never overwrites one. Its two bot tokens are each minted for the one repository they write. The
+  desktop build routes by hash, where `location.search` is empty, so the 21 places that read the open
+  file's `id` and `systemId` from it now read the editor's router (`NrEditorStore.RouteQueryJs`).
+  Every import now feeds the file input in the add-system menu, never the first one on the page: the
+  systems page is kept alive between visits, and on a revisit it shows its empty-state input until a
+  refresh it starts on arrival removes it, so a driver that took that input could lose it before
+  setting the file (`export/openfile-inline` timed out that way once in CI).
+  `nr-editor-frozen` gives 114 passed and 7 skipped of 121 on both builds, `nr-editor-ui-frozen` 5 of 5,
+  and `bs-spec run --all --gamedata` gives the same per-spec verdicts and failure texts on both, for
+  both NR GameData engines.
+
 - **.NET 11.** `global.json` pins SDK 11.0.101, and every project targets `net11.0` except
   `BattleScribeSpec.TestKit` and `BattleScribeSpec.Telemetry`, which target `net10.0;net11.0`
   (`LibraryTargetFrameworks` in `Directory.Build.props`): wham builds them from its

@@ -10,6 +10,10 @@ workflows:
         - 'actions/setup-dotnet@v6.1.0'
         - 'actions/setup-java@v6.3.0'
         - 'actions/upload-artifact@v7.0.2'
+    '.github/workflows/update-nr-editor.yml':
+        - 'actions/checkout@v7.0.1'
+        - 'actions/create-github-app-token@v3.4.0'
+        - 'peter-evans/create-pull-request@v8.1.3'
     '.github/workflows/update-nr-snapshot.yml':
         - 'actions/checkout@v7.0.1'
         - 'actions/create-github-app-token@v3.4.0'

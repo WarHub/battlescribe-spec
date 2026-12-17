@@ -33,9 +33,11 @@ NrGameDataUiEngine (IGameDataEngine)
 `NrGameDataUiEngine.CreateFrozenAsync` serves `.testdata/nr-editor/` static files locally via
 Playwright route interception. There is no live mode any more: the editor's web deployment
 (giloushaker.github.io/nr-editor) is gone — the editor ships only as a desktop app now — so the live
-mode and its `nr-editor-ui-live` profile were retired. `setup.ps1` downloads `.testdata/nr-editor/` (a
-saved copy of that deployment, pinned in `testdata.json` and shared with `NewRecruitGameDataEngine`)
-and the Playwright browsers.
+mode and its `nr-editor-ui-live` profile were retired. `setup.ps1` downloads `.testdata/nr-editor/` (the
+web app inside the desktop app, mirrored to the private `WarHub/nr-editor-archive`, pinned in
+`testdata.json` and shared with `NewRecruitGameDataEngine`) and the Playwright browsers. The desktop
+build routes by hash, so the open file's `id` and `systemId` come from the editor's router
+(`NrEditorStore.RouteQueryJs`), not from `location.search`.
 
 Test profile: `dotnet test --project tests/BattleScribeSpec.Tests.csproj -p:TestProfile=nr-editor-ui-frozen` (in `pre-push`, static route
 interception, no network).

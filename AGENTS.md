@@ -264,7 +264,8 @@ third-party sites (`nr-live*`, `nr-ui-live`), and all but the kitchen-sink half 
 lane (`nr-ui-frozen` runs it whole, ~27 minutes). There is no live NR Editor lane any more:
 `nr-editor-live` and `nr-editor-ui-live` drove the editor's web deployment
 (giloushaker.github.io/nr-editor), which is gone — the editor ships only as a desktop app now — so
-they were retired, and the frozen NR Editor lanes run the same specs against the saved copy.
+they were retired, and the frozen NR Editor lanes run the same specs against a pinned copy of the
+desktop app's web app ("NR Editor frozen tests" below).
 `dotnet run --project tests/BattleScribeSpec.Tests.csproj --no-build -- --list-test-profiles` lists every
 profile with its purpose.
 
@@ -325,16 +326,35 @@ what it assumes, so the next bump breaks it in one place with a message that nam
 
 ## NR Editor frozen tests
 
-The frozen NR Editor GameData tests serve a saved copy of the NR Editor's **gh-pages static
-deployment** locally via Playwright route interception. No network access needed. That deployment
-(giloushaker.github.io/nr-editor) is gone, and so is the commit it was built from — the editor ships
-only as a desktop app now — so the copy is kept as a release asset of the private
-`WarHub/nr-editor-archive` (the gh-pages tree at `d756d17e`, zipped). `setup.ps1` downloads the asset
-`testdata.json` pins, **fails** unless its sha256 matches the pin, and only then extracts it to
-`.testdata/nr-editor/`; an account that cannot read the repository passes `-SkipNrEditor` and runs no
-NR Editor lane. Re-pinning is a deliberate edit to `testdata.json`, and because a `testdata.json`
-change swaps out what the frozen suites replay, any PR touching that file runs the thorough jobs — the
-NR Editor lanes in `thorough-conformance` among them.
+The frozen NR Editor GameData tests serve the NR Editor's **web app** locally via Playwright route
+interception. No network access needed. The editor ships only as an Electron desktop app
+([NewRecruit-eu/nr-editor](https://github.com/NewRecruit-eu/nr-editor/releases), which keeps only its
+newest release); its web deployment (giloushaker.github.io/nr-editor) is gone. The desktop app's
+`resources/app.asar` holds the same Nuxt/Pinia web app the drivers were written against, and every
+native feature goes through a bridge the Electron shell injects, so in a plain browser the app takes its
+web code paths. The desktop build routes by hash (`index.html#/catalogue?systemId=…&id=…`), so the
+drivers read the open file from the editor's router (`NrEditorStore.RouteQueryJs`), never from the
+address bar.
+
+**The editor carries no licence, so none of its files enter this repository**, its logs, artifacts or
+release assets. Each version is mirrored to the private `WarHub/nr-editor-archive` as a release
+`desktop-v<version>` holding `nr-editor-desktop-<version>.zip`: `app.asar` without the Electron main
+process. [`scripts/nr-editor-mirror.mjs`](scripts/nr-editor-mirror.mjs) makes it: it checks the Linux
+AppImage against the sha512 its release's `latest-linux.yml` publishes, reads the squashfs image and the
+asar in plain Node — nothing from the package is run — and writes a zip whose bytes depend only on the
+release, so a mirror can be checked by rebuilding it. (The archive also keeps `gh-pages-d756d17e`, the
+saved web deployment the lanes replayed before.) `setup.ps1` downloads the asset `testdata.json` pins,
+**fails** unless its sha256 matches the pin, and only then extracts it to `.testdata/nr-editor/`; an
+account that cannot read the repository passes `-SkipNrEditor` and runs no NR Editor lane.
+
+**New versions arrive as pull requests.** [`update-nr-editor.yml`](.github/workflows/update-nr-editor.yml)
+runs weekly: when upstream's newest release is not the pin, it mirrors it (adopting an archive release
+only if it holds the same bytes) and opens a PR re-pinning `testdata.json`. Because a `testdata.json`
+change swaps out what the frozen suites replay, that PR runs the thorough jobs — the NR Editor lanes in
+`thorough-conformance` among them — so a version that moves a contract the drivers depend on arrives red
+while `main` keeps the old pin. A real difference from BattleScribe that a version brings is recorded in
+the spec with its reason, like any other. Re-pinning by hand is the same edit:
+`node scripts/nr-editor-mirror.mjs pin --tag … --asset … --sha256 …`.
 
 ## BS desktop UI tests (local)
 
@@ -428,7 +448,8 @@ pwsh -File tools/format-specs.ps1                                               
 | `src/BattleScribeSpec.TestKit/GameData/GameDataSpecModels.cs` | GameData YAML spec model classes |
 | `src/BattleScribeSpec.TestKit/GameData/GameDataRunner.cs` | GameData assertion engine |
 | `src/BattleScribeSpec.NewRecruit/NewRecruitGameDataEngine.cs` | NR Editor GameData adapter (frozen) |
-| `src/BattleScribeSpec.NewRecruit/NrEditorStore.cs` | What both NR GameData engines share: opening the editor, import on the `system` route, open via `goto_catalogue`, static routing, state reads |
+| `src/BattleScribeSpec.NewRecruit/NrEditorStore.cs` | What both NR GameData engines share: opening the editor, import on the `system` route, open via `goto_catalogue`, the route query (`RouteQueryJs`), static routing, state reads |
+| `scripts/nr-editor-mirror.mjs` | From an NR Editor desktop release to the web app the frozen NR Editor lanes serve, and the pin; run weekly by `.github/workflows/update-nr-editor.yml` |
 | `src/BattleScribeSpec.NrGameDataUiDriver/NrGameDataUiEngine.cs` | NR Editor GameData UI driver (Playwright UI) |
 | `src/BattleScribeSpec.NrGameDataUiDriver/NrGameDataUiActions.cs` | NR GameData UI mutations + state reads |
 | `src/BattleScribeSpec.BsGameDataUiDriver/BsGameDataUiEngine.cs` | BS Data Editor UI driver (Java agent RPC) |

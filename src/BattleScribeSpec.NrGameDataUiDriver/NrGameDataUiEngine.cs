@@ -20,7 +20,7 @@ namespace BattleScribeSpec.NrGameDataUiDriver;
 /// which injects JS directly into the store. The UI driver validates that NR Editor's
 /// actual rendered interface correctly implements BattleScribe data model mutations.
 ///
-/// Frozen mode, the only one: serves NR Editor static files locally (same gh-pages snapshot
+/// Frozen mode, the only one: serves NR Editor static files locally (same pinned snapshot
 /// as <see cref="NewRecruitGameDataEngine"/>, no additional HAR required). There was a live mode,
 /// pointed at the editor's web deployment (giloushaker.github.io/nr-editor); that deployment is gone —
 /// the editor ships only as a desktop app now — so it was removed with the live lanes that used it.
@@ -63,8 +63,8 @@ public sealed class NrGameDataUiEngine : IGameDataEngine
 
     /// <summary>
     /// Create a frozen NR Editor engine that serves static files from a local directory.
-    /// The directory must contain the gh-pages deployment of the NR Editor
-    /// (index.html, _nuxt/, assets/, etc.).
+    /// The directory must contain the NR Editor's web app (its index.html and everything it loads) —
+    /// what <c>setup.ps1</c> extracts to <c>.testdata/nr-editor/</c>.
     /// </summary>
     public static async Task<NrGameDataUiEngine> CreateFrozenAsync(
         string staticDir,

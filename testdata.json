@@ -8,10 +8,10 @@
   },
   "nr-editor": {
     "repo": "WarHub/nr-editor-archive",
-    "tag": "gh-pages-d756d17e",
-    "pattern": "nr-editor-gh-pages-d756d17e.zip",
+    "tag": "desktop-v1.9.1",
+    "pattern": "nr-editor-desktop-1.9.1.zip",
     "assetSha256": {
-      "nr-editor-gh-pages-d756d17e.zip": "d7852c3ba7da76b1cf049bfb8cef377515d5e993e1320491cc129c26ff3a5293"
+      "nr-editor-desktop-1.9.1.zip": "9dc7cf696f6870fbfcc392704198dfbc92eb568752da8609c8fd17e831fcc214"
     }
   },
   "battlescribe-app": {

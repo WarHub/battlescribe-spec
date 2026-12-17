@@ -195,8 +195,8 @@ internal static class ProbeCommand
 
         var (gameSystem, catalogues) = SpecLoader.GetGameDataSetupData(spec.Setup);
 
-        // The saved copy is the only NR Editor there is to probe: the web deployment it was taken from
-        // (giloushaker.github.io/nr-editor) is gone, and the editor ships only as a desktop app now.
+        // The pinned copy is the only NR Editor there is to probe: the editor ships only as a desktop app
+        // now, and its web deployment (giloushaker.github.io/nr-editor) is gone.
         var staticDir = NewRecruitGameDataEngine.FindFrozenStaticDir();
         if (staticDir is null)
         {

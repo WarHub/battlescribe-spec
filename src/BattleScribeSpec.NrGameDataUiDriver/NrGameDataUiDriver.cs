@@ -177,7 +177,7 @@ public sealed class NrGameDataUiDriver
     {
         var rootId = await NrGameDataUiActions.GetCurrentCatalogueIdAsync(_page);
         var systemId = await _page.EvaluateAsync<string?>(
-            "() => new URLSearchParams(location.search).get('systemId')");
+            "() => " + NrEditorStore.RouteQueryJs + ".get('systemId')");
         return token == rootId || token == systemId;
     }
 
@@ -1042,11 +1042,11 @@ public sealed class NrGameDataUiDriver
     {
         // Resolve the cost type's display name (read-only) to find its labelled input.
         var name = await _page.EvaluateAsync<string?>(
-            """
+            $$"""
             (typeId) => {
                 const pinia = document.querySelector('#__nuxt')?.__vue_app__?.config?.globalProperties?.$pinia;
                 const ed = pinia?._s?.get('editor');
-                const sId = new URLSearchParams(location.search).get('systemId');
+                const sId = {{NrEditorStore.RouteQueryJs}}.get('systemId');
                 for (const c of Object.values(ed?.gameSystems?.[sId]?.loadedCatalogues ?? {})) {
                     const ct = (c.costTypes || []).find(t => t.id === typeId);
                     if (ct) return ct.name;
@@ -1260,8 +1260,8 @@ public sealed class NrGameDataUiDriver
     private async Task<string?> ResolveDisplayNameAsync(string field, string id)
     {
         var js = field == "publicationId"
-            ? "(id)=>{const p=document.querySelector('#__nuxt')?.__vue_app__?.config?.globalProperties?.$pinia;const ed=p?._s?.get('editor');const sId=new URLSearchParams(location.search).get('systemId');for(const c of Object.values(ed?.gameSystems?.[sId]?.loadedCatalogues??{})){const x=(c.publications||[]).find(q=>q.id===id);if(x)return x.name;}return null;}"
-            : "(id)=>{const p=document.querySelector('#__nuxt')?.__vue_app__?.config?.globalProperties?.$pinia;const ed=p?._s?.get('editor');const sId=new URLSearchParams(location.search).get('systemId');const cols=['selectionEntries','selectionEntryGroups','sharedSelectionEntries','sharedSelectionEntryGroups','forceEntries','categoryEntries','rules','sharedRules','profiles','sharedProfiles'];const seen=new Set();const dig=(o)=>{if(!o||typeof o!=='object'||seen.has(o))return null;seen.add(o);if(o.id===id)return o.name;for(const k of Object.keys(o)){const v=o[k];if(Array.isArray(v))for(const it of v){const r=dig(it);if(r!=null)return r;}}return null;};for(const c of Object.values(ed?.gameSystems?.[sId]?.loadedCatalogues??{})){const r=dig(c);if(r!=null)return r;}return null;}";
+            ? "(id)=>{const p=document.querySelector('#__nuxt')?.__vue_app__?.config?.globalProperties?.$pinia;const ed=p?._s?.get('editor');const sId=" + NrEditorStore.RouteQueryJs + ".get('systemId');for(const c of Object.values(ed?.gameSystems?.[sId]?.loadedCatalogues??{})){const x=(c.publications||[]).find(q=>q.id===id);if(x)return x.name;}return null;}"
+            : "(id)=>{const p=document.querySelector('#__nuxt')?.__vue_app__?.config?.globalProperties?.$pinia;const ed=p?._s?.get('editor');const sId=" + NrEditorStore.RouteQueryJs + ".get('systemId');const cols=['selectionEntries','selectionEntryGroups','sharedSelectionEntries','sharedSelectionEntryGroups','forceEntries','categoryEntries','rules','sharedRules','profiles','sharedProfiles'];const seen=new Set();const dig=(o)=>{if(!o||typeof o!=='object'||seen.has(o))return null;seen.add(o);if(o.id===id)return o.name;for(const k of Object.keys(o)){const v=o[k];if(Array.isArray(v))for(const it of v){const r=dig(it);if(r!=null)return r;}}return null;};for(const c of Object.values(ed?.gameSystems?.[sId]?.loadedCatalogues??{})){const r=dig(c);if(r!=null)return r;}return null;}";
         try
         {
             return await _page.EvaluateAsync<string?>(js, id);

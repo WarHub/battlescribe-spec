@@ -47,11 +47,16 @@ public static class NrEditorStore
     private const int ImportViewTimeoutMs = 10_000;
 
     /// <summary>
-    /// The import page's "add system" menu button. The file input it holds is rendered only while the
-    /// menu is open, and it is the only input on the page once any system is stored; the page's
-    /// empty-state input is gone by then.
+    /// The import page's "add system" menu button. The file input the drivers use is the one in the
+    /// menu, rendered while the menu is open (<see cref="GoToImportAsync"/> says why not any other).
     /// </summary>
     private const string ImportMenuSelector = "button.add";
+
+    /// <summary>
+    /// From the menu button to the file input in its menu: the button and the menu it opens share a
+    /// container, which holds no other file input.
+    /// </summary>
+    private const string ImportMenuInputFromButton = "xpath=..//input[@type='file']";
 
     /// <summary>
     /// How long an import gets to show up in the store before it is read as declined. Generous on
@@ -187,6 +192,22 @@ public static class NrEditorStore
     // ===== Opening the editor, and the contracts the drivers depend on =====
 
     /// <summary>
+    /// A JavaScript expression for the query of the editor's current route — which file is open
+    /// (<c>id</c>) in which game system (<c>systemId</c>) — read from the editor's own router, never from
+    /// the address bar. <c>.get(name)</c> gives a parameter as a string, or <c>null</c>, as
+    /// <c>URLSearchParams</c> does.
+    /// <para>
+    /// The address bar is not a contract: the web deployment routed by path
+    /// (<c>/nr-editor/catalogue?systemId=…&amp;id=…</c>), and the desktop build routes by hash
+    /// (<c>index.html#/catalogue?systemId=…&amp;id=…</c>), where <c>location.search</c> is empty. The
+    /// router holds the query either way, so this is the one place that reads it.
+    /// </para>
+    /// </summary>
+    public const string RouteQueryJs =
+        "((q) => ({ get: (k) => q[k] == null ? null : String(Array.isArray(q[k]) ? q[k][0] : q[k]) }))"
+        + "(document.querySelector('#__nuxt').__vue_app__.config.globalProperties.$router.currentRoute.value.query)";
+
+    /// <summary>
     /// Makes the page an ordinary user's session rather than an automated one. A browser that reports
     /// <c>navigator.webdriver</c> gets the editor's WebMCP bridge switched on without asking, and the
     /// bridge then probes a range of loopback ports for a local relay — again at intervals for as long
@@ -241,8 +262,8 @@ public static class NrEditorStore
             }
             catch (Exception ex) when (ex is TimeoutException or PlaywrightException)
             {
-                missing = [$"a file import on the 'system' route — an input[type=file], or a '{ImportMenuSelector}' menu "
-                    + $"holding one ({Compact(ex.Message)})"];
+                missing = [$"a file import on the 'system' route — a '{ImportMenuSelector}' menu holding an "
+                    + $"input[type=file] ({Compact(ex.Message)})"];
             }
         }
 
@@ -280,10 +301,22 @@ public static class NrEditorStore
             name);
 
     /// <summary>
-    /// Puts the page on the editor's import view (the <c>system</c> route) and returns its file input.
-    /// The input in the add-system menu exists only while the menu is open, and the page is kept alive
-    /// between visits, so the menu may still be open from the last import — it is clicked only when
-    /// no input is there, since a click on an open menu closes it.
+    /// Puts the page on the editor's import view (the <c>system</c> route) and returns the file input in
+    /// its add-system menu, opening the menu when it is closed.
+    /// <para>
+    /// <b>Only the menu's input, never the first file input on the page.</b> With no system stored the
+    /// view also shows an empty-state import ("…or import individual files"), and the view is kept alive
+    /// between visits: on a revisit it comes back as it was left, empty state included, and only
+    /// replaces that with the system list once the refresh its <c>activated</c> hook starts has read
+    /// IndexedDB. Taking whichever input was there let a revisit pick the stale one, skip opening the
+    /// menu, and then wait out the timeout in <c>SetInputFilesAsync</c> for an input the refresh had
+    /// removed. The menu closes only on a click, elsewhere on the page or on one of its items, so its
+    /// input stays put between finding it and setting the files.
+    /// </para>
+    /// <para>
+    /// The menu is clicked only when its input is absent: it may still be open from the last import,
+    /// and a click on an open menu closes it.
+    /// </para>
     /// </summary>
     private static async Task<ILocator> GoToImportAsync(IPage page)
     {
@@ -291,14 +324,14 @@ public static class NrEditorStore
         var menu = page.Locator(ImportMenuSelector);
         await menu.WaitForAsync(new LocatorWaitForOptions { State = WaitForSelectorState.Visible, Timeout = ImportViewTimeoutMs });
 
-        var input = page.Locator("input[type=file]");
+        var input = menu.Locator(ImportMenuInputFromButton);
         if (await input.CountAsync() == 0)
         {
             await menu.ClickAsync(new LocatorClickOptions { Timeout = ImportViewTimeoutMs });
         }
 
-        await input.First.WaitForAsync(new LocatorWaitForOptions { State = WaitForSelectorState.Attached, Timeout = ImportViewTimeoutMs });
-        return input.First;
+        await input.WaitForAsync(new LocatorWaitForOptions { State = WaitForSelectorState.Attached, Timeout = ImportViewTimeoutMs });
+        return input;
     }
 
     /// <summary>
@@ -367,12 +400,12 @@ public static class NrEditorStore
     {
         // The system the file is filed under: the open one when it holds the file, else any that does.
         var systemId = await page.EvaluateAsync<string?>(
-            """
+            $$"""
             (id) => {
                 const ed = document.querySelector('#__nuxt')?.__vue_app__?.config?.globalProperties?.$pinia?._s?.get('editor');
                 const holds = (key, sys) => key === id || sys?.gameSystem?.gameSystem?.id === id
                     || Object.entries(sys?.catalogueFiles ?? {}).some(([k, f]) => k === id || (f?.catalogue ?? f)?.id === id);
-                const open = new URLSearchParams(location.search).get('systemId');
+                const open = {{RouteQueryJs}}.get('systemId');
                 if (open && holds(open, ed?.gameSystems?.[open])) return open;
                 return Object.entries(ed?.gameSystems ?? {}).find(([key, sys]) => holds(key, sys))?.[0] ?? null;
             }
@@ -402,7 +435,7 @@ public static class NrEditorStore
     private static async Task<string?> OpenAsync(IPage page, string systemId, string id)
     {
         var outcome = await page.EvaluateAsync<string>(
-            """
+            $$"""
             async ([systemId, id, timeoutMs]) => {
                 const gp = document.querySelector('#__nuxt').__vue_app__.config.globalProperties;
                 const editor = gp.$pinia._s.get('editor');
@@ -410,7 +443,7 @@ public static class NrEditorStore
                 const opened = Promise.resolve(editor.goto_catalogue(id, systemId)).then(() => 'opened');
                 const late = new Promise(r => setTimeout(() => r('timeout'), timeoutMs));
                 const result = await Promise.race([opened, late]);
-                const params = new URLSearchParams(location.search);
+                const params = {{RouteQueryJs}};
                 if (params.get('id') !== id) return `${result}; the editor is at ${location.href}`;
                 if (!editor.gameSystems?.[systemId]?.loadedCatalogues?.[id]) {
                     return `${result}; editor.gameSystems['${systemId}'].loadedCatalogues has no '${id}' `
@@ -685,10 +718,10 @@ public static class NrEditorStore
         }
     }
 
-    /// <summary>Reads the id of the catalogue/game-system currently open in the editor (URL <c>id</c> param).</summary>
+    /// <summary>Reads the id of the catalogue/game-system currently open in the editor (the route's <c>id</c>).</summary>
     public static async Task<string> GetCurrentCatalogueIdAsync(IPage page)
         => await page.EvaluateAsync<string>(
-            "() => new URLSearchParams(window.location.search).get('id') ?? ''") ?? "";
+            "() => " + RouteQueryJs + ".get('id') ?? ''") ?? "";
 
     // ===== State read (from the real loadedCatalogues store) =====
 
@@ -699,20 +732,19 @@ public static class NrEditorStore
     /// </summary>
     public static async Task<GameDataState> ReadStateAsync(IPage page)
     {
-        var json = await page.EvaluateAsync<string>("""
+        var json = await page.EvaluateAsync<string>($$"""
             () => {
                 try {
                     const pinia = document.querySelector('#__nuxt')
                         ?.__vue_app__?.config?.globalProperties?.$pinia;
                     if (!pinia) return JSON.stringify({ error: 'Pinia not found' });
 
-                    // Resolve the currently open catalogue and system IDs from the page URL:
-                    // .../catalogue?systemId=gs-1&id=cat-1
-                    const params = new URLSearchParams(window.location.search);
+                    // The open catalogue and its system, from the route's query (catalogue?systemId=gs-1&id=cat-1).
+                    const params = {{RouteQueryJs}};
                     const catId = params.get('id');
                     const systemId = params.get('systemId');
                     if (!catId) {
-                        return JSON.stringify({ error: 'No catalogue ID in URL — not on catalogue page? URL: ' + window.location.href });
+                        return JSON.stringify({ error: 'No catalogue id in the route — not on the catalogue page? The editor is at ' + window.location.href });
                     }
 
                     // The actual catalogue data lives in editor.gameSystems[systemId].loadedCatalogues[catId].
@@ -1023,7 +1055,7 @@ public static class NrEditorStore
     /// </summary>
     public static async Task<string> ExportLoadedFilesJsonAsync(IPage page)
     {
-        return await page.EvaluateAsync<string>("""
+        return await page.EvaluateAsync<string>($$"""
             async () => {
                 const debug = [];
                 const files = {};
@@ -1042,7 +1074,7 @@ public static class NrEditorStore
                     const editor = pinia?._s?.get('editor');
                     const store = globalThis.$store || editor;
                     if (!store) { debug.push('no editor store'); return JSON.stringify({ files, debug }); }
-                    const systemId = new URLSearchParams(location.search).get('systemId');
+                    const systemId = {{RouteQueryJs}}.get('systemId');
                     const gsSys = editor?.gameSystems?.[systemId];
                     debug.push('systemId=' + systemId + ' gsSys=' + !!gsSys + ' $store=' + !!globalThis.$store);
 
@@ -1122,14 +1154,14 @@ public static class NrEditorStore
     /// </summary>
     public static async Task<IReadOnlyList<ValidationErrorState>> GetValidationErrorsAsync(IPage page)
     {
-        var json = await page.EvaluateAsync<string>("""
+        var json = await page.EvaluateAsync<string>($$"""
             () => {
                 try {
                     const pinia = document.querySelector('#__nuxt')
                         ?.__vue_app__?.config?.globalProperties?.$pinia;
                     if (!pinia) return '[]';
                     const editor = pinia._s.get('editor');
-                    const systemId = new URLSearchParams(window.location.search).get('systemId');
+                    const systemId = {{RouteQueryJs}}.get('systemId');
                     const gsSys = editor?.gameSystems?.[systemId];
                     if (!gsSys) return '[]';
 
