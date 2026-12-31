@@ -66,7 +66,7 @@ design decision that only **mutations** must go through UI).
    several — checking that NR's own `selectedForceId` is that force — and presses create. The
    first `AddForce` adopts the force NR built (reads its uid via JS) rather than adding a
    duplicate. If NR built a different one (the requested force was not on offer), the requested
-   force is added through the Add Force panel and NR's is removed.
+   force is added through the Add Force dialog and NR's is removed.
 
 6. **Engine name = "newrecruit"** — shares assertion overrides with the non-UI NR adapter
    (same behavioral quirks, same expected state adjustments).
@@ -75,7 +75,7 @@ design decision that only **mutations** must go through UI).
 
 | Action | UI Flow |
 |--------|---------|
-| AddForce | First call: My Lists → new list → faction → name → the requested force's button when several are offered → create (adopts the force NR built). Subsequent: "List Options" menu → "Add Force" OR forces panel `+` button |
+| AddForce | First call: My Lists → new list → faction → name → the requested force's button when several are offered → create (adopts the force NR built). Subsequent: "List Options" menu → "Add Force" (an empty roster shows `button.add-force-btn` instead) → the catalogue → the force's `+` → close the dialog, which NR leaves open (`NrAddForceDialog`) |
 | RemoveForce | Force Options `.dots` → "Delete Force" |
 | DuplicateForce | Force Options `.dots` → "Duplicate Force" |
 | SelectEntry | Click entry row (`.boutonSubUnit` or `.addButton`) in panel |
@@ -104,7 +104,8 @@ design decision that only **mutations** must go through UI).
 | `[role='menu'] [role='menuitem']` | List Options menu item, matched by its label |
 | `[role='dialog']:has(.listCfg) label.limitRow` | One cost type's limit row in List settings, in `getMaxCosts()` order (hidden, unlimited cost types left out); `.limitUnit` holds the cost type's name |
 | `input[type=file][accept*='.ros']` | My Lists' roster import input |
-| `.faction-select select` | Add Force panel's catalogue picker: NR's select component, whose native `select` carries the value (39.17 moved the class to its wrapper). The driver reads each added force's catalogue back and fails the step on a mismatch |
+| `[role='dialog']:has(.addForce) .addForce > .rows > .row` | A force on offer in the Add Force dialog (a panel, `.forces`, until 39.18). The child combinators matter: the dialog also lists child forces, in the same kind of row, one level deeper |
+| `.addForce > .rows > .pick select` | The dialog's catalogue picker: NR's select component, whose native `select` carries the value. The driver reads each added force's catalogue back and fails the step on a mismatch |
 | `.editname` | Roster name/note edit button |
 | `img[title='Delete Unit']` | Delete selection icon |
 
@@ -141,10 +142,10 @@ executable), so the fixtures anchor it at the repo root (`TestPaths.AnchorDiagno
 with the action, the page, an observation read back from the editor, and where the report went:
 
     NR UI addForce-fe-patrol: Timeout 20000ms exceeded. (page: https://www.newrecruit.eu/app/MyLists).
-    Observed: forces=2 forcesPanel=0 forceRows=0 unitRows=0 popups=1. Report: …/nr-ui-diagnostics/….
+    Observed: forces=2 addForceDialog=0 createDialog=0 forceRows=0 unitRows=0 popups=1. Report: …/nr-ui-diagnostics/….
 
 Read it the way `docs/nr-ui-roster-coverage.md` §5b reads setup's: the route says whether the driver
-was even on the editor, and the counts say whether the panel it was reaching for had rendered. A
+was even on the editor, and the counts say whether the dialog it was reaching for had rendered. A
 timeout that already carries such a description (setup's) is passed through unchanged.
 
 ## Probe Mode

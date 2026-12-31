@@ -1,3 +1,4 @@
+using BattleScribeSpec.NewRecruit;
 using Microsoft.Playwright;
 
 #pragma warning disable IDE0060 // Remove unused parameter — UI stubs with params reserved for future use
@@ -102,8 +103,8 @@ public static class NrUiActions
     // ===== Force operations =====
 
     /// <summary>
-    /// Clicks the "Add Force" button in the roster editor and selects the force
-    /// type matching <paramref name="forceName"/>.
+    /// Opens the Add Force dialog (<see cref="NrAddForceDialog"/>), adds the force named
+    /// <paramref name="forceName"/> from it, and closes it again.
     /// Returns the uid of the newly created force.
     /// </summary>
     public static async Task<string?> AddForceByNameAsync(IPage page, string forceName, string? forceEntryId = null, string? catalogueId = null)
@@ -114,35 +115,30 @@ public static class NrUiActions
         // Capture existing force uids before the action
         var before = await GetAllForceUidsAsync(page);
 
-        // Open the forces panel (picker of available force types).
-        // Two entry points depending on roster state:
-        //   1. Empty roster: big "Add Force" button in the middle panel (button.bouton)
-        //   2. Roster with forces: "List Options" → "Add Force" in the dropdown menu
-        var forcesPanel = page.Locator(".forces").First;
-        if (!await forcesPanel.IsVisibleAsync())
+        // Two ways in, by what the roster holds:
+        //   1. No forces: the "Add Force" button that stands in for them.
+        //   2. Forces: "List Options" → "Add Force". Not the button, which NR can show here too, for
+        //      child forces and with the same label.
+        if (before.Count == 0)
         {
-            var addForceBigBtn = page.Locator("button.bouton").Filter(new() { HasText = "Add Force" });
-            if (await addForceBigBtn.IsVisibleAsync())
-            {
-                await addForceBigBtn.ClickAsync();
-            }
-            else
-            {
-                // Forces already exist — open via List Options dropdown
-                await page.Locator(".dotsMenuContainer").Filter(new() { HasText = "List Options" }).First.ClickAsync();
-                await ClickMenuItemAsync(page, ListOptionsItem(page, "Add Force"));
-            }
-
-            await forcesPanel.WaitForAsync(new() { State = WaitForSelectorState.Visible, Timeout = NrUiTimeouts.Interaction });
+            await NrAddForceDialog.EmptyRosterButton(page).ClickAsync(new() { Timeout = NrUiTimeouts.Interaction });
+        }
+        else
+        {
+            await NrListOptionsMenu.Button(page).ClickAsync();
+            await ClickMenuItemAsync(page, NrListOptionsMenu.Item(page, "Add Force"));
         }
 
-        // Point the panel at the catalogue this force belongs to, before reading the list off it.
+        await NrAddForceDialog.Dialog(page).WaitForAsync(
+            new() { State = WaitForSelectorState.Visible, Timeout = NrUiTimeouts.Interaction });
+
+        // Point the dialog at the catalogue this force belongs to, before reading the list off it.
         //
         // NR renders a faction picker here whenever the roster's system has more than one playable
         // catalogue, and the force list below is derived from it — the add-force component
         // filters by `newForceBook` and passes that book to `roster.insertForce(book, entryId)`,
         // which is also what calls `addCatalogue()` to bring the second catalogue into the roster.
-        // Skipping it does not "just work": the panel stays on the list's own catalogue, so a force
+        // Skipping it does not "just work": the dialog stays on the list's own catalogue, so a force
         // requested from another one is silently created against the WRONG book, and the entries
         // that force should offer are then absent. Measured on
         // force/force-multi-catalogue-two-forces: force 2 was created against cat-a and
@@ -153,26 +149,26 @@ public static class NrUiActions
         // the correct book internally when clicked". It does not.
         await SelectForceCatalogueAsync(page, catalogueId);
 
-        // Find the force row with matching name and click its addButton (+)
-        var forceRow = forcesPanel.Locator(".unit-wrap.force").Filter(new() { Has = page.Locator(".name", new() { HasTextString = forceName }) });
-        if (await forceRow.CountAsync() > 0)
+        // Wait for the force's row rather than count the rows: NR fills the list after the dialog opens,
+        // and again after the catalogue changes, so an empty list can be one that has not arrived yet.
+        var forceRow = NrAddForceDialog.ForceRow(page, forceName).First;
+        try
         {
-            await forceRow.First.Locator(".addButton").ClickAsync(new() { Timeout = NrUiTimeouts.Interaction });
+            await forceRow.WaitForAsync(new() { State = WaitForSelectorState.Visible, Timeout = NrUiTimeouts.BeforeFallback });
         }
-        else if (forceEntryId is not null)
+        catch (TimeoutException) when (forceEntryId is not null)
         {
             // Hidden forces are not accessible via NR UI — throw
-            await page.Keyboard.PressAsync("Escape");
+            await NrAddForceDialog.CloseAsync(page, NrUiTimeouts.Interaction);
             throw new NotSupportedException(
-                $"NR UI: force '{forceName}' (entryId={forceEntryId}) is not visible in the forces panel (hidden force). " +
+                $"NR UI: force '{forceName}' (entryId={forceEntryId}) is not listed in the Add Force dialog (hidden force). " +
                 "Hidden forces cannot be added via UI interaction.");
         }
-        else
-        {
-            throw new TimeoutException($"Force '{forceName}' not found in the forces panel (no matching entry visible)");
-        }
+
+        await NrAddForceDialog.AddButton(forceRow).ClickAsync(new() { Timeout = NrUiTimeouts.Interaction });
 
         var uid = await WaitForNewForceUidAsync(page, before);
+        await NrAddForceDialog.CloseAsync(page, NrUiTimeouts.Interaction);
         await EnsureForceCatalogueAsync(page, uid, catalogueId);
         return uid;
     }
@@ -211,27 +207,26 @@ public static class NrUiActions
         {
             throw new HarnessFaultException(
                 $"NR UI: the force added for catalogue '{catalogueId}' was built against '{actual}'. The "
-                + "add-force panel's catalogue picker was not found or not applied, so NR kept the list's "
+                + "Add Force dialog's catalogue picker was not found or not applied, so NR kept the list's "
                 + "own catalogue.");
         }
     }
 
     /// <summary>
-    /// Points the add-force panel's catalogue picker at <paramref name="catalogueId"/>.
+    /// Points the Add Force dialog's catalogue picker at <paramref name="catalogueId"/>.
     /// <para>
     /// No-op when the picker is absent — NR only renders it for a system with more than one
     /// playable catalogue, so a single-catalogue spec has nothing to choose and every existing
     /// spec keeps its current behaviour. <see cref="EnsureForceCatalogueAsync"/> checks the result.
     /// </para>
     /// <para>
-    /// The picker is NR's own select component: a native <c>select</c> wrapped in the element that
-    /// carries <c>faction-select</c> (from 39.17; until then the class was on the <c>select</c>
-    /// itself). The component builds its menu from that select's options and takes its value from
-    /// the select's change event, so choosing an option on the native select is choosing the faction.
+    /// The picker is NR's own select component: a native <c>select</c> in a wrapper. The component
+    /// builds its menu from that select's options and takes its value from the select's change event,
+    /// so choosing an option on the native select is choosing the faction.
     /// </para>
     /// </summary>
     private static Task SelectForceCatalogueAsync(IPage page, string? catalogueId)
-        => SelectCatalogueInPickerAsync(page, page.Locator(".faction-select select").First, catalogueId, "add-force");
+        => SelectCatalogueInPickerAsync(page, NrAddForceDialog.CataloguePicker(page), catalogueId, "add-force");
 
     /// <summary>
     /// Points a catalogue picker at <paramref name="catalogueId"/>, by name, and refuses to guess.
@@ -239,7 +234,7 @@ public static class NrUiActions
     /// <remarks>
     /// <para>
     /// NR renders one of these wherever a force can come from more than one catalogue: the top-level
-    /// add-force panel (<c>select.faction-select</c>) and each force's child-force section (a bare
+    /// Add Force dialog (<see cref="NrAddForceDialog"/>) and each force's child-force section (a bare
     /// <c>select</c> under <c>.childForces</c>). Both are the same decision, so both go through here.
     /// </para>
     /// <para>
@@ -294,7 +289,7 @@ public static class NrUiActions
 
         // The force list is derived from the selection, so wait for the picker to actually CARRY it
         // rather than for 300ms to pass. The caller then reads that list with `CountAsync()` — a
-        // snapshot — and on zero throws "not found in the forces panel"; worse, when two forces
+        // snapshot — and on zero throws "not found"; worse, when two forces
         // share a name (force-multi-catalogue-two-forces has two "Patrol"), a stale list can match
         // the WRONG one and build a wrong roster instead of erroring.
         //
@@ -384,7 +379,7 @@ public static class NrUiActions
                     new() { Timeout = NrUiTimeouts.Interaction });
             }
 
-            // Same catalogue decision as the top-level add-force panel, same helper — NR renders a
+            // Same catalogue decision as the Add Force dialog, same helper — NR renders a
             // bare <select> under .childForces when the child force could come from more than one.
             await SelectCatalogueInPickerAsync(
                 page, parentBookForce.Locator(".childForces select").First, catalogueId, "child-force");
@@ -996,12 +991,12 @@ public static class NrUiActions
         var name = target.GetProperty("name").GetString() ?? "";
 
         await DismissOverlaysAsync(page);
-        await page.Locator(".dotsMenuContainer").Filter(new() { HasText = "List Options" }).First.ClickAsync();
+        await NrListOptionsMenu.Button(page).ClickAsync();
 
         // Menu items are matched by their label, as the driver does for every other menu item: the
         // item's icon is an <nr-icon> whose rendered markup carries no name, and the menu offers
         // nothing else to tell its items apart. Its role is the ARIA one, not a class name.
-        await ClickMenuItemAsync(page, ListOptionsItem(page, "List settings"));
+        await ClickMenuItemAsync(page, NrListOptionsMenu.Item(page, "List settings"));
 
         var dialog = page.Locator(ListSettingsDialogSelector);
         await dialog.WaitForAsync(new() { State = WaitForSelectorState.Visible, Timeout = NrUiTimeouts.Interaction });
@@ -1034,13 +1029,6 @@ public static class NrUiActions
 
     /// <summary>NR's List settings dialog: the roster's name, note, cost limits and book version.</summary>
     private const string ListSettingsDialogSelector = "[role='dialog']:has(.listCfg)";
-
-    /// <summary>
-    /// An item of the List Options menu, by its label. The menu is the ARIA menu the List Options
-    /// button opens; only one is open at a time.
-    /// </summary>
-    private static ILocator ListOptionsItem(IPage page, string label) =>
-        page.Locator("[role='menu']").GetByRole(AriaRole.Menuitem, new() { Name = label, Exact = true });
 
     /// <summary>
     /// Sets custom name/notes for a force or selection via UI interaction.

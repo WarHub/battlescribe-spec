@@ -302,8 +302,9 @@ internal static class EngineLanes
     /// </summary>
     /// <remarks>
     /// Kept apart from <see cref="EngineLane.LaneTests"/> because "the lane executed something" must
-    /// mean the spec suite ran: the six <c>FrozenNrUiRoster</c> regression facts below drive a blank
-    /// page and pass on a machine with no HAR, while the lane they share a trait with skips whole.
+    /// mean the spec suite ran: the seven <c>FrozenNrUiRoster</c> regression facts below drive a blank
+    /// or a stand-in page and pass on a machine with no HAR, while the lane they share a trait with
+    /// skips whole.
     /// </remarks>
     public static IReadOnlyList<(string Type, string Why)> NotLaneTests { get; } =
     [
@@ -311,6 +312,8 @@ internal static class EngineLanes
             "the shape of a failed action's message, driven against about:blank; passes without the HAR"),
         ("BattleScribeSpec.Tests.Regression.NrUiSetupFailureMessageRegressionTests",
             "the shape of a setup failure's message, driven against about:blank; passes without the HAR"),
+        ("BattleScribeSpec.Tests.Regression.HarRecorderThirdPartyRegressionTests",
+            "what the snapshot recorder lets a page load, on a page the test serves; passes without the HAR"),
         ("BattleScribeSpec.Tests.Regression.NrListCleanupRegressionTests",
             "one regression (Cleanup deletes the roster row a spec created) on the frozen NR roster engine"),
         ("BattleScribeSpec.Tests.Features.BsRosterUiLinkReachedErrorTests",

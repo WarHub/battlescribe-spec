@@ -42,9 +42,9 @@ public static class HarRecorder
 
         // Recording owns its own browser and must be fully disposed before verification replays the
         // file it wrote.
-        await RecordTrafficAsync(harFilePath, baseUrl, headless);
+        var walkError = await RecordTrafficAsync(harFilePath, baseUrl, headless);
 
-        // Post-process: strip non-essential entries (ads, trackers)
+        // Post-process: strip what was refused while recording, and duplicate requests
         await StripNonEssentialEntriesAsync(harFilePath);
 
         // The snapshot is only worth publishing if it can actually serve the adapter offline.
@@ -54,7 +54,10 @@ public static class HarRecorder
             throw new InvalidOperationException(
                 $"Recorded HAR cannot serve the frozen adapter's setup path: {verifyError}. "
                 + "The snapshot is incomplete — publishing it would turn every frozen NR spec red. "
-                + "See docs/frozen-nr-testing.md.");
+                + "See docs/frozen-nr-testing.md."
+                + (walkError is null
+                    ? ""
+                    : $"\nThe recording itself had already stopped early, so start there: {walkError}"));
         }
 
         var clientVersion = ExtractClientVersion(harFilePath);
@@ -76,8 +79,9 @@ public static class HarRecorder
     /// <summary>
     /// Drives the NR app and writes the raw HAR. Split out from <see cref="RecordAsync"/> so the
     /// recording browser is disposed — and the HAR file flushed — before anything reads it back.
+    /// Returns what stopped the walk over the driver's routes and dialogs, or null when it finished.
     /// </summary>
-    private static async Task RecordTrafficAsync(string harFilePath, string baseUrl, bool headless)
+    private static async Task<string?> RecordTrafficAsync(string harFilePath, string baseUrl, bool headless)
     {
         using var playwright = await Playwright.CreateAsync();
         await using var browser = await playwright.Chromium.LaunchAsync(new BrowserTypeLaunchOptions
@@ -91,29 +95,19 @@ public static class HarRecorder
             RecordHarMode = HarMode.Minimal,
         });
 
+        await RefuseThirdPartiesAsync(context);
+
         var page = await context.NewPageAsync();
 
         // Navigate to landing page — captures HTML + JS/CSS bundles.
-        // Use 'Load' instead of 'NetworkIdle' because NR's analytics/ad
-        // scripts may keep connections open indefinitely, causing timeouts.
+        // Use 'Load' instead of 'NetworkIdle' because the app may keep
+        // connections open indefinitely, causing timeouts.
         await page.GotoAsync(baseUrl, new PageGotoOptions
         {
             WaitUntil = WaitUntilState.Load,
             Timeout = 60_000,
         });
         await WaitForNetworkSettledAsync(page);
-
-        // Dismiss consent dialog if present
-        try
-        {
-            var consentButton = page.GetByRole(AriaRole.Button, new() { Name = "Do not consent" });
-            if (await consentButton.IsVisibleAsync())
-            {
-                await consentButton.ClickAsync();
-                await consentButton.WaitForAsync(new() { State = WaitForSelectorState.Hidden, Timeout = 2_000 });
-            }
-        }
-        catch { /* consent dialog may not appear */ }
 
         // Navigate to /app — captures app-specific assets
         await page.GotoAsync($"{baseUrl.TrimEnd('/')}/app", new PageGotoOptions
@@ -178,6 +172,7 @@ public static class HarRecorder
         //
         // Without a resolvable list key the editor bounces to the lists index, so this has to run
         // after the warm-up rather than instead of it.
+        string? walkError = null;
         try
         {
             await WalkDriverRoutesAsync(page, settleMs: 10_000);
@@ -185,12 +180,30 @@ public static class HarRecorder
         }
         catch (Exception ex) when (ex is PlaywrightException or TimeoutException)
         {
+            walkError = ex.Message;
             Console.Error.WriteLine($"[har] recording walk stopped early, the replay decides: {ex.Message}");
         }
 
         // Close context to finalize the HAR file
         await context.CloseAsync();
+        return walkError;
     }
+
+    /// <summary>
+    /// Refuses every request the snapshot would not keep (<see cref="AllowedDomains"/>), so the page being
+    /// recorded is the page a replay serves: NR's own code, without the ad and consent scripts beside it.
+    /// </summary>
+    /// <remarks>
+    /// Those scripts are not only traffic to strip afterwards. The consent one picks its banner by the
+    /// visitor's region, and on the CI runners it is a "Do Not Sell or Share My Personal Information" bar
+    /// across the page. It covered the new-list button, so on 2026-12-21 and 22 the walk ended there and the
+    /// recording lacked the code of every dialog after it. From Europe the same recorder met a different
+    /// dialog and passed. Refusing the script leaves no banner to recognise, whatever region or wording.
+    /// </remarks>
+    internal static Task RefuseThirdPartiesAsync(IBrowserContext context)
+        => context.RouteAsync(
+            url => url.StartsWith("http", StringComparison.OrdinalIgnoreCase) && !IsAllowedUrl(url),
+            route => route.AbortAsync());
 
     /// <summary>
     /// Replays <paramref name="harFilePath"/> offline through the same
@@ -246,7 +259,7 @@ public static class HarRecorder
             // A dialog that did not open. Either its code is missing, which the list below says better,
             // or NR moved a control, which the drivers will trip over in the same place.
             walkError = "a control the UI driver uses did not respond on replay (NrAddGamesDialog, "
-                + $"NrCreateListDialog) — {ex.Message}";
+                + $"NrCreateListDialog, NrAddForceDialog) — {ex.Message}";
         }
 
         lock (missingModules)
@@ -323,6 +336,15 @@ public static class HarRecorder
         await page.Keyboard.PressAsync("Escape");
         await NrCreateListDialog.FactionOptions(page).First.WaitForAsync(new() { State = WaitForSelectorState.Detached });
         await CloseDialogAsync(NrCreateListDialog.Dialog(page));
+
+        // From the menu: NR gives a new roster its book's only force, so the warm-up's roster has one.
+        var listKey = await page.EvaluateAsync<string>("window.__bsspecHarWarmup.listKey");
+        await NewRecruitBrowser.PushRouteAsync(page, $"/app/Lists/{listKey}");
+        await NrListOptionsMenu.Button(page).ClickAsync();
+        await NrListOptionsMenu.Item(page, "Add Force").ClickAsync();
+        await NrAddForceDialog.ForceRows(page).First.WaitForAsync();
+        await WaitForNetworkSettledAsync(page, settleMs);
+        await NrAddForceDialog.CloseAsync(page);
     }
 
     /// <summary>Closes a dialog with the close button every NR dialog's frame carries.</summary>
