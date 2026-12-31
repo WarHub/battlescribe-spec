@@ -9,6 +9,7 @@ node_modules/
 .testdata/
 lib/
 .har-staging/
+.har-current/
 
 # The other half of the snapshot workflow's scratch space. .har-staging/ was ignored from the
 # start and .har-old/ was not, so #80 committed an 11 MB HAR here — and because the workflow only

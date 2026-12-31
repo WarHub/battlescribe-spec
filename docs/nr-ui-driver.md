@@ -68,7 +68,13 @@ design decision that only **mutations** must go through UI).
    duplicate. If NR built a different one (the requested force was not on offer), the requested
    force is added through the Add Force dialog and NR's is removed.
 
-6. **Engine name = "newrecruit"** — shares assertion overrides with the non-UI NR adapter
+6. **The driver closes what a failed step left open** — One browser runs every spec, and NR's dialogs
+   outlive a change of route. A step that fails inside one (the Create List dialog refuses a catalogue
+   with no entries, see [nr-ui-roster-coverage.md](nr-ui-roster-coverage.md)) leaves it over the page,
+   where every later click waits 8 seconds before the driver dispatches past it. So `Cleanup`, and roster
+   creation before it opens its own dialog, press Escape until no dialog is visible.
+
+7. **Engine name = "newrecruit"** — shares assertion overrides with the non-UI NR adapter
    (same behavioral quirks, same expected state adjustments).
 
 ## Action → UI Mapping

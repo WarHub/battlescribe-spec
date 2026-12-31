@@ -314,6 +314,8 @@ internal static class EngineLanes
             "the shape of a setup failure's message, driven against about:blank; passes without the HAR"),
         ("BattleScribeSpec.Tests.Regression.HarRecorderThirdPartyRegressionTests",
             "what the snapshot recorder lets a page load, on a page the test serves; passes without the HAR"),
+        ("BattleScribeSpec.Tests.Regression.NrUiLeftoverDialogRegressionTests",
+            "one regression (Cleanup closes the dialogs a failed spec leaves open) on the frozen NR UI roster engine"),
         ("BattleScribeSpec.Tests.Regression.NrListCleanupRegressionTests",
             "one regression (Cleanup deletes the roster row a spec created) on the frozen NR roster engine"),
         ("BattleScribeSpec.Tests.Features.BsRosterUiLinkReachedErrorTests",
