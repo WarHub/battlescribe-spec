@@ -48,6 +48,8 @@ public class RosterActions {
     private static final String NEW_ROSTER_WINDOW = "New Roster";
     private static final String ADD_FORCE_WINDOW = "Add Force";
     private static final String CONFIRM_WINDOW = "Confirm";
+    /** BattleScribe's progress dialog. It is owned by the window whose action started the task. */
+    private static final String LOADING_WINDOW = "Loading...";
     /**
      * BattleScribe's native "Continue? Roster has not been saved. Do you want to save the Roster
      * now?" (YES/NO/CANCEL) prompt. It appears when {@code #btnNewRoster} is fired while a roster
@@ -516,8 +518,18 @@ public class RosterActions {
         waitForWindow(CONFIRM_WINDOW, EDIT_ROSTER_WINDOW);
         runOnFx(() -> clickButtonByText("YES", CONFIRM_WINDOW));
 
-        // Close Edit Roster once the confirmation is gone.
         waitForWindowClose(CONFIRM_WINDOW, EDIT_ROSTER_WINDOW);
+
+        // The removal has only started. removeForce runs it on a background task behind a
+        // "Removing force..." progress dialog owned by Edit Roster, and takes the force out of the
+        // main window's tree when that dialog returns the task's result. Closing Edit Roster now
+        // would close the dialog with it: the result is null, unboxing it throws a
+        // NullPointerException, and the tree keeps a force the engine no longer has.
+        //
+        // Asking once is enough, with no wait for the dialog to open first: BattleScribe shows it in
+        // the same FX dispatch that ends the confirmation, so whoever sees the confirmation gone
+        // sees either this dialog or a finished removal.
+        waitForWindowClose(LOADING_WINDOW, EDIT_ROSTER_WINDOW);
         runOnFx(() -> fireButton("#btnDone", EDIT_ROSTER_WINDOW));
         waitForWindowClose(EDIT_ROSTER_WINDOW);
 
