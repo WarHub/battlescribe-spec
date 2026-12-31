@@ -1097,6 +1097,19 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
 ### Fixed
 
+- **The nightly job publishes a snapshot only when New Recruit's app changed.** It compared file hashes,
+  and no two recordings are the same bytes, so every night brought a release and a pull request with a
+  full CI run. `scripts/har-changed.mjs` now compares what newrecruit.eu serves outside `/api/`: the
+  pages, scripts, styles and assets. The API is left out because it serves the community's game library,
+  which changes nearly every day and which no spec reads. When only the pin is behind, the pull request
+  now carries the hash of the release it adopts, not of that night's recording. And a run that cannot
+  fetch the newest release fails, where it used to take that for a change.
+
+- **A step that fails in a New Recruit dialog no longer slows down what follows.** The UI roster driver
+  left the dialog open, and NR keeps it over the page through every change of route, so later clicks,
+  mostly the next spec's, each waited 8 seconds before the driver got past it: 19 times in a full lane.
+  `Cleanup` now closes every open dialog, and so does roster creation before it opens its own.
+
 - **The frozen NR lanes replay New Recruit 39.22, and the snapshot job records again.** Two faults kept
   the snapshot on 39.17. From 39.18 the forces a roster can take are a dialog, no longer a panel in the
   page, so the UI driver waited out every added force and 14 specs failed on #605. It now works that

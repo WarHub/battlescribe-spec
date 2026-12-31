@@ -215,27 +215,37 @@ The `update-nr-snapshot.yml` workflow runs daily and on manual dispatch:
 
 1. Records a fresh HAR from newrecruit.eu
 2. Asks two independent questions:
-   - **`content_new`** — does the recording's SHA256 differ from the newest release's asset digest?
+   - **`content_new`** — does NR serve a different *app* than the newest release recorded?
+     ([`scripts/har-changed.mjs`](../scripts/har-changed.mjs), see below)
    - **`pin_stale`** — is `testdata.json` pinned to something other than the newest release?
 3. If neither, exits early (no action needed)
 4. Otherwise:
-   - Picks the target tag. A changed recording earns a new one — `v{version}`, or
-     `v{version}-{YYYYMMDD}` if the version is unchanged but the content differs. An unchanged
-     recording with a lagging pin adopts the release that already exists.
-   - Diffs the new HAR against **the release `testdata.json` currently pins** and writes the
+   - Picks the target snapshot. A changed app earns a new release — `v{version}`, or
+     `v{version}-{YYYYMMDD}` if the version is unchanged but the app differs. An unchanged one with a
+     lagging pin adopts the release that already exists, with that release's hash.
+   - Diffs the target HAR against **the release `testdata.json` currently pins** and writes the
      summary that becomes both the release notes and the PR body
    - Publishes a new release to [WarHub/newrecruit-har](https://github.com/WarHub/newrecruit-har)
      — only when `content_new`; there is nothing to publish when just the pin lagged
-   - Opens a PR updating `testdata.json` with the target tag, labelled `thorough-ci`
+   - Opens a PR updating `testdata.json` with the target tag and hash, labelled `thorough-ci`
+
+"The app" is what newrecruit.eu serves outside `/api/`: its pages, scripts, styles and assets. The job
+used to compare the files' hashes, and no two recordings are the same bytes, so it published a release
+and started a full CI run every night. Comparing every response would have changed little, because the API
+serves the community's game library, and somebody edits that nearly every day; no spec reads it. Of the 27
+releases it published for an unchanged client version from October to December 2026, 26 held the app of
+the one before. A request the browser dropped while recording (status -1, typically an icon still loading
+when the recorder moved on) is left out too, whichever side dropped it. To publish a snapshot of an
+unchanged app anyway, do it by hand ([Publishing a Snapshot](#publishing-a-snapshot)).
 
 `pin_stale` is what lets the pin catch up on its own. Without it the workflow could only react to
 NR: close a snapshot PR unmerged and the pin stays behind indefinitely, because every later run
-compares the recording against a release that already exists, finds them identical, and exits. Any
+compares the recording against a release that already exists, finds the same app, and exits. Any
 closed snapshot PR is re-proposed by the next run.
 
 The workflow compares against two different things on purpose. Change detection and tag naming
 use the **newest release** — they ask "is this snapshot new to the world?", and anchoring them to
-the pin instead would republish an identical HAR under a fresh date-suffixed tag every night that
+the pin instead would republish the same app under a fresh date-suffixed tag every night that
 a snapshot PR sat unmerged. The **diff** uses the pin, because that is the snapshot the frozen
 suites replay today and the one the reviewer is being asked to stop replaying. The two agree on
 the common path and diverge the moment a PR waits a day.
@@ -271,8 +281,8 @@ store-direct roster export.
   hanging on aborted requests that would never complete.
 - **Version tagging** — Snapshots are tagged with the NR `clientVersion` (e.g. `v34.14`)
   extracted from the app's `__NUXT_CONFIG__`. Same-version changes get a date suffix.
-- **SHA256 comparison** — Change detection uses content hashing rather than version checks,
-  catching content changes even when the NR version stays the same.
+- **App comparison** — Change detection compares the app's own responses rather than versions,
+  catching a changed app even when the NR version stays the same.
 
 ## Project Layout
 
@@ -288,4 +298,6 @@ store-direct roster export.
 | `tests/TestProfiles/TestProfiles.cs` | The `nr-frozen`, `nr-ui-frozen` and smoke profiles |
 | `.github/workflows/ci.yml` | The `smoke`, `thorough-conformance` and `thorough-nr-ui-roster` jobs |
 | `.github/workflows/update-nr-snapshot.yml` | Daily snapshot update workflow |
+| `scripts/har-changed.mjs` | Whether NR's app changed since a snapshot: what that workflow publishes on |
+| `scripts/har-diff.mjs` | What changed between two snapshots: the release notes and the PR body |
 | `.testdata/newrecruit-har/` | Downloaded HAR files (gitignored) |

@@ -162,6 +162,11 @@ public sealed class NrRosterUiEngine : IRosterEngine
 
         catalogueName ??= _catalogues?.FirstOrDefault(c => c.Library != true)?.Name;
 
+        // A creation that failed is tried again by the spec's next step, and meets the dialog the first
+        // one left open. Closed here rather than where it failed, so that the failure's screenshot still
+        // shows what NR said.
+        await CloseDialogsAsync(Browser.Page);
+
         // The force from that same first AddForce, so NR's Create List dialog builds the force the
         // spec asked for rather than whichever one it would default to. Null for a step-0 read,
         // which has no force in hand and keeps NR's default.
@@ -1303,6 +1308,8 @@ public sealed class NrRosterUiEngine : IRosterEngine
             return;
         }
 
+        await CloseDialogsAsync(Browser.Page);
+
         var error = await Browser.Page.EvaluateAsync<string?>($$"""
             async (listId) => {
                 try {
@@ -1412,6 +1419,37 @@ public sealed class NrRosterUiEngine : IRosterEngine
         if (_diagnostics is not null)
         {
             await _diagnostics.InstallStoreTraceAsync();
+        }
+    }
+
+    /// <summary>
+    /// Closes whatever dialogs a failed step left open: NR's dialogs outlive a change of route. Left there, one
+    /// covers the page, and the clicks after it each wait out <see cref="NrUiTimeouts.BeforeFallback"/> before
+    /// the driver dispatches past it.
+    /// </summary>
+    /// <remarks>
+    /// By Escape, one press per layer: NR closes the topmost first, and a picker open over a dialog is a layer
+    /// of its own. Visible ones only, because NR keeps a closed drawer with the same role mounted on every page.
+    /// </remarks>
+    private static async Task CloseDialogsAsync(IPage page)
+    {
+        var open = page.Locator("[role='dialog']:visible");
+        for (var count = await open.CountAsync(); count > 0; count = await open.CountAsync())
+        {
+            await page.Keyboard.PressAsync("Escape");
+            try
+            {
+                // The last one gone is one fewer open, whichever of them it was.
+                await open.Nth(count - 1).WaitForAsync(
+                    new() { State = WaitForSelectorState.Detached, Timeout = NrUiTimeouts.OptionalProbe });
+            }
+            catch (TimeoutException)
+            {
+                // Tolerated: the driver gets past a covered control, slowly, and a reset still has the spec's
+                // lists and game data to remove.
+                Console.Error.WriteLine($"[nr-ui] {count} dialog(s) stayed open after Escape; the clicks that follow will be slow.");
+                return;
+            }
         }
     }
 
