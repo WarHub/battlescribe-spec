@@ -1097,6 +1097,18 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
 ### Fixed
 
+- **The frozen NR lanes replay New Recruit 39.22, and the snapshot job records again.** Two faults kept
+  the snapshot on 39.17. From 39.18 the forces a roster can take are a dialog, no longer a panel in the
+  page, so the UI driver waited out every added force and 14 specs failed on #605. It now works that
+  dialog (`NrAddForceDialog`): it stays in the dialog's own list of forces, because the dialog lists child
+  forces below it in the same kind of row, waits for a force's row to arrive before calling it hidden, and
+  closes the dialog, which NR leaves open over the editor. And from 2026-12-21 the nightly recording failed
+  with a missing chunk: on CI's runners the site's consent banner covered a button the recorder clicks.
+  The recorder now refuses every request the snapshot would drop anyway, so no banner loads in any region;
+  it opens the Add Force dialog too, and when it stops early the failure says where. (From 2026-12-23 the
+  job stopped sooner, at the YamlDotNet advisory #610 fixed.) `testdata.json` pins `newrecruit-har` v39.22
+  (was v39.17-20261217-2).
+
 - **The BattleScribe UI driver lets a force removal finish before it closes Edit Roster.**
   `removeForceAction` pressed Done as soon as the confirmation closed, while BattleScribe was still
   removing the force behind a "Removing force..." dialog that Edit Roster owns. When the removal lost

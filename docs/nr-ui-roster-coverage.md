@@ -125,7 +125,7 @@ encode. Probing the state at the point of failure is what separated them.
 
 ### 4. Hidden entries and validation — 2 specs — NR-UI limitations
 
-`force-entry-hidden` (`force 'Hidden Detachment' is not visible in the forces panel`) — hidden means
+`force-entry-hidden` (`force 'Hidden Detachment' is not listed in the Add Force dialog`) — hidden means
 hidden in a UI; the store-direct engine can add it, a user cannot.
 `cost-hidden-limit-validation` (expected `costLimits/cp` error, got none) — the UI does not surface
 that violation.

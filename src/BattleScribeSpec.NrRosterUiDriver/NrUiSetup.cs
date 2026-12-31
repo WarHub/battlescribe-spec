@@ -506,9 +506,9 @@ public static class NrUiSetup
         // NR awaits `$listStore.addList(...)` and only then closes the dialog, so the wait above can be
         // satisfied while the dialog is still mounted. That is not harmless: the dialog sits in the
         // popup layer over the editor, and a dialog of this kind once carried a `div.forces` of its own,
-        // which AddForceByNameAsync's snapshot `page.Locator(".forces").First.IsVisibleAsync()` took
-        // for the add-force panel — skipping the "Add Force" click and failing later as "Force 'X' not
-        // found in the forces panel", which names the wrong cause. Cheaper to close the window here than
+        // which AddForceByNameAsync, looking for `.forces` at the time, took for the add-force panel —
+        // skipping the "Add Force" click and failing later as "Force 'X' not found in the forces
+        // panel", which names the wrong cause. Cheaper to close the window here than
         // to teach every downstream selector about the popup layer.
         await NrUiTiming.MeasureAsync("create-roster/wait-dialog-closed", () =>
             page.WaitForSelectorAsync(

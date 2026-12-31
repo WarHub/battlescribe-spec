@@ -199,24 +199,28 @@ public sealed class NrUiDiagnostics
         try
         {
             observed = await page.EvaluateAsync<string>("""
-                (createDialogSelector) => {
+                ([createDialogSelector, addForceDialogSelector, forceRowsSelector]) => {
                     const count = sel => document.querySelectorAll(sel).length;
                     const pinia = document.querySelector('#__nuxt')
                         ?.__vue_app__?.config?.globalProperties?.$pinia;
                     const army = pinia?._s?.get('lists')?.currentList?.army ?? window.__bsspec?.army;
                     const forces = army ? (army.getForces?.() || []).length : 'no army';
-                    // forcesPanel excludes #popups deliberately. A Create-List dialog once owned a
-                    // `.forces` of its own, and counting it here is what produced the
-                    // "forcesPanel=1" that sent this investigation towards the add-force panel when
-                    // the truth was in forceRows=0 — the dialog had never closed. `createDialog`
-                    // reports that state outright instead of hiding inside another counter.
-                    const panels = count('.forces') - count('#popups .forces');
-                    return `forces=${forces} forcesPanel=${panels} `
+                    // Each dialog is counted by the selector its own callers use, never by a class two
+                    // of them share. A Create-List dialog once owned a `.forces` of its own, and
+                    // counting it as the add-force panel sent an investigation there when the truth was
+                    // that the dialog had never closed.
+                    return `forces=${forces} addForceDialog=${count(addForceDialogSelector)} `
                         + `createDialog=${count(createDialogSelector)} `
-                        + `forceRows=${count('.unit-wrap.force')} unitRows=${count('.unitRow')} `
+                        + `forceRows=${count(forceRowsSelector)} unitRows=${count('.unitRow')} `
                         + `popups=${count('#popups > *')}`;
                 }
-                """, NrCreateListDialog.DialogSelector) ?? "(no observation)";
+                """,
+                new[]
+                {
+                    NrCreateListDialog.DialogSelector,
+                    NrAddForceDialog.DialogSelector,
+                    NrAddForceDialog.ForceRowsSelector,
+                }) ?? "(no observation)";
         }
         catch (Exception observeFailure)
         {

@@ -8,8 +8,9 @@ immune to site downtime or breaking changes.
 
 1. **HAR recording** — A Playwright browser session navigates newrecruit.eu, capturing all
    network traffic into an [HTTP Archive (HAR)](https://en.wikipedia.org/wiki/HAR_(file_format)) file.
-   The recording is post-processed: an allowlist of required domains is kept
-   (`newrecruit.eu`, `raw.githubusercontent.com`, Google Fonts), everything else is stripped, and duplicate requests are deduplicated.
+   Only an allowlist of required domains is let through (`newrecruit.eu`, `raw.githubusercontent.com`,
+   Google Fonts); everything else is refused while recording and stripped from the file, and duplicate
+   requests are deduplicated.
 
 2. **Snapshot storage** — HAR snapshots are published as GitHub Releases in
    [WarHub/newrecruit-har](https://github.com/WarHub/newrecruit-har), tagged by the NR client
@@ -85,18 +86,19 @@ dotnet run --project src/BattleScribeSpec.NewRecruit.HarTool -- -o my-output/
 ```
 
 The tool:
+- Refuses every request outside the allowlist, so ads and the consent banner never load
+  ([why](#why-the-recorder-refuses-third-parties))
 - Navigates newrecruit.eu landing page and `/app` route
-- Dismisses consent dialogs
 - **Loads a synthetic game system through `systemsStore.loadSystemFromFs`**, then selects it, opens
   its book, builds a roster and adds it to the lists store — the adapter's own setup sequence
   (see below)
 - **Walks every route the drivers push** — `/app/MySystems`, `/app/MyLists`,
   `/app/Lists/{listKey}` — each of which is its own lazily-imported component
 - **Opens the dialogs the roster UI driver works through** — My Systems' add-games dialog
-  (`NrAddGamesDialog`) and My Lists' Create List dialog with its faction picker
-  (`NrCreateListDialog`) — using the driver's own selectors
+  (`NrAddGamesDialog`), My Lists' Create List dialog with its faction picker (`NrCreateListDialog`)
+  and the editor's Add Force dialog (`NrAddForceDialog`) — using the driver's own selectors
 - Captures all network traffic
-- Post-processes: keeps an allowlist of required domains (`newrecruit.eu`, `raw.githubusercontent.com`, Google Fonts), strips everything else, deduplicates requests
+- Post-processes: keeps an allowlist of required domains (`newrecruit.eu`, `raw.githubusercontent.com`, Google Fonts), strips everything else (the refused requests), deduplicates requests
 - **Replays the finished HAR offline and re-runs that setup sequence and the dialog walk**,
   refusing to write `metadata.json` if the snapshot cannot serve them
 - Extracts the NR `clientVersion` from `__NUXT_CONFIG__`
@@ -146,9 +148,19 @@ on first open — the Create List dialog's faction picker is a popover whose con
 own. The first 39.17 snapshot was recorded by a recorder that clicked the previous UI's controls by
 their wording; on the new page none of them existed, those hops were skipped, and the popover's
 chunk never entered the recording. Replayed, the picker simply never opened. The recorder now opens
-each dialog through the same selectors the driver uses (`NrAddGamesDialog`, `NrCreateListDialog`),
-and the verification opens them again from the finished HAR, so a control the driver cannot reach
-on replay fails the recording rather than the lane.
+each dialog through the same selectors the driver uses (`NrAddGamesDialog`, `NrCreateListDialog`,
+`NrAddForceDialog`), and the verification opens them again from the finished HAR, so a control the
+driver cannot reach on replay fails the recording rather than the lane.
+
+### Why the recorder refuses third parties
+
+NR's pages load an ad network's scripts, and those load a consent script that picks its banner by the
+visitor's region. On CI's runners, in the United States, that is a "Do Not Sell or Share My Personal
+Information" bar across the page. On 2026-12-21 and 22 it covered My Lists' new-list button: the
+recorder's click timed out, it stopped there, and the recording lacked the code behind the faction
+picker. The job failed naming that chunk, and a run from Europe, where the banner is another one,
+passed. A replay never loads any of this, so the recorder refuses what the snapshot would drop anyway
+and records the page a replay serves. When the recording does stop early, the failure now says where.
 
 ### Publishing a Snapshot
 
