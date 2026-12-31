@@ -1144,7 +1144,7 @@ The `BsUiRosterEngine` is now a thin dispatcher. Most UI workflow logic lives in
 | `Setup(gs, cats)` | (no RPC — C# handles launch) | Stage files → launch app → wait for window → dismiss dialogs → patch supporter |
 | `AddForce(forceEntryId, catId)` | `createRosterAction` (first) / `addForceAction` (subsequent) | Opens New/Edit Roster dialog → selects game system → adds force → selects catalogue + force entry → Done |
 | `AddChildForce(parentId, entryId, catId)` | `addChildForceAction` | Edit Roster → select parent in tree → Add Force → select → Done |
-| `RemoveForce(forceId)` | `removeForceAction` | Edit Roster → click cell button (X) → confirm YES |
+| `RemoveForce(forceId)` | `removeForceAction` | Edit Roster → click cell button (X) → confirm YES → wait for "Removing force..." → Done |
 | `SelectEntry(forceId, entryId)` | `selectEntryAction` | Select force in roster tree → double-click entry in catalogue tree → poll for new selection |
 | `SelectChildEntry(forceId, parentId, entryId)` | `selectChildEntryAction` | Select parent in roster tree → `clickControlByLabel` in edit panel → poll for new selection |
 | `DeselectSelection(forceId, selId)` | `deselectSelectionAction` | Select parent in tree → decrement via `clickControlByLabel`. Fallback: select in tree → DELETE key, once per instance until gone |

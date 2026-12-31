@@ -1097,6 +1097,14 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
 ### Fixed
 
+- **The BattleScribe UI driver lets a force removal finish before it closes Edit Roster.**
+  `removeForceAction` pressed Done as soon as the confirmation closed, while BattleScribe was still
+  removing the force behind a "Removing force..." dialog that Edit Roster owns. When the removal lost
+  that race the dialog closed without a result, and the step failed with a `NullPointerException` from
+  `EditRosterWindowController.removeForce`, sometimes followed by "Force not found" from the tree that
+  still showed the force. It failed `thorough-ui-bs` on two Dependabot PRs in a row (#610, #608), on a
+  different spec each time. The driver now waits for that dialog to close.
+
 - **Nothing is cloned from the deleted BSData organisation any more.** GitHub lets anyone register a
   deleted organisation's name 90 days later, about 2027-02-11 for BSData, and a spec naming
   `github:BSData/…` would then have fetched the new owner's data: `DataSourceResolver` cloned whatever
