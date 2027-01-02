@@ -1,9 +1,9 @@
 {
   "newrecruit-har": {
     "repo": "WarHub/newrecruit-har",
-    "tag": "v39.22-20261231",
+    "tag": "v39.22-20270102",
     "sha256": {
-      "newrecruit.har": "85cf2b0aeffaa150e33e2e1d79285f2c70880c954d77946ac16c55b21bface89"
+      "newrecruit.har": "dd4e72a2a1fc7899b50226845079b8e53ef4bec6a356e5bc43689e99f0d7a88e"
     }
   },
   "nr-editor": {
